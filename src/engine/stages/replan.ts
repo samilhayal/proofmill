@@ -3,7 +3,7 @@
 // round. A wrong or unclear request: the work stops here, with the sentence the plan needs, because more
 // rounds against a wrong plan only burn tokens. It never sees the hidden tests, so it cannot leak them.
 
-import { assemblePrompt } from '../../prompt/assemble.ts';
+import { assemblePrompt } from '../../context/assemble.ts';
 import { redactSecrets } from '../../security/redact.ts';
 import * as P from '../prompts.ts';
 import type { TaskRun } from '../task-run.ts';

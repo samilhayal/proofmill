@@ -22,7 +22,7 @@ import { policyDispatcher } from '../src/engine/dispatch.ts';
 import { loadPolicy } from '../src/router/policy.ts';
 import * as P from '../src/engine/prompts.ts';
 import { runTask, type Mode } from '../src/engine/task.ts';
-import { assemblePrompt } from '../src/prompt/assemble.ts';
+import { assemblePrompt } from '../src/context/assemble.ts';
 import { Store, type Risk } from '../src/store/db.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { buildAgentEnv } from '../security/env.ts';
 import { diffSnapshots, snapshot } from '../security/read-guard.ts';
 import { agentGitEnv } from '../worktree/worktree.ts';
-import { validate } from '../schema/validate.ts';
+import { validate } from './validate.ts';
 import { estimateUsage, extractJson, looksRateLimited } from './parse-util.ts';
 import type { AgentAdapter, AgentCall, AgentResult, Invocation, RawRun } from './types.ts';
 

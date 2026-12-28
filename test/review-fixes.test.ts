@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Store } from '../src/store/db.ts';
-import { checkSpend } from '../src/budget/budget.ts';
+import { checkSpend } from '../src/router/budget.ts';
 import { gatedCall } from '../src/engine/call.ts';
 import { fakeAdapter } from '../src/agents/fake.ts';
 import { finish, runAgent } from '../src/agents/run.ts';
@@ -17,7 +17,7 @@ import { buildAgentEnv, carriesCredential } from '../src/security/env.ts';
 import { buildPack } from '../src/context/pack.ts';
 import { selectSkills, syncSkills, type Registry } from '../src/skills/registry.ts';
 import { diffSnapshots, snapshot } from '../src/security/read-guard.ts';
-import { assemblePrompt } from '../src/prompt/assemble.ts';
+import { assemblePrompt } from '../src/context/assemble.ts';
 import type { AgentResult } from '../src/agents/types.ts';
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));

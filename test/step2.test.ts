@@ -8,14 +8,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { Store } from '../src/store/db.ts';
-import { checkDailyCap, checkSpend, taskBudget } from '../src/budget/budget.ts';
+import { checkDailyCap, checkSpend, taskBudget } from '../src/router/budget.ts';
 import { gatedCall } from '../src/engine/call.ts';
 import { fakeAdapter } from '../src/agents/fake.ts';
 import type { AgentResult } from '../src/agents/types.ts';
 import { fitToBudget, estimateTokens } from '../src/skills/compress.ts';
 import { loadRegistry, selectSkills, syncSkills, type Registry } from '../src/skills/registry.ts';
 import { buildPack, changedSymbols, riskMarkers } from '../src/context/pack.ts';
-import { assemblePrompt } from '../src/prompt/assemble.ts';
+import { assemblePrompt } from '../src/context/assemble.ts';
 
 function tmp(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));

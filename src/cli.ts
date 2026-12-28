@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { defaultAgents } from './agents/registry.ts';
-import { readAgyUsage } from './quota/agy-usage.ts';
+import { readAgyUsage } from './router/agy-usage.ts';
 import { loadRegistry, readCached, SKILL_CACHE, syncSkills } from './skills/registry.ts';
 import { runReview } from './engine/review.ts';
 import { PolicyError } from './router/policy.ts';
@@ -22,10 +22,11 @@ import { deskDispatcher, handBack } from './engine/desk.ts';
 import { checkpointOf, checkpoints, dropCheckpoint } from './engine/checkpoint.ts';
 import { decisionsSection, passedNames, planRules, RULE_ID, rulesIn, rulesWithoutTest } from './engine/rules.ts';
 import { TEST_FILE } from './review/scans.ts';
+import { firstNames } from './words.ts';
 import { readParts, resumeTeam, runTeam, type TeamReport } from './engine/team.ts';
 import { assertAllowedProject, resumeTask, runTask, TaskError, type Mode, type TaskReport } from './engine/task.ts';
 import { Store, type Risk } from './store/db.ts';
-import { CALL_TIMEOUT_MS, localMidnightUtc, MODE_BUDGET, TASK_BUDGET, TASK_TOKEN_CAP } from './budget/budget.ts';
+import { CALL_TIMEOUT_MS, localMidnightUtc, MODE_BUDGET, TASK_BUDGET, TASK_TOKEN_CAP } from './router/budget.ts';
 import { openLedger, readCodexLimits, usedNow } from './store/ledger.ts';
 import { loadGates, runGate, type GateResult } from './gates/gates.ts';
 
@@ -191,7 +192,7 @@ async function cmdRun(args: string[]): Promise<void> {
   }
   const mode = modeArg as Mode;
   if (!['quick', 'feature', 'debug'].includes(mode) || !opt.repo || !words.length) {
-    console.log('usage: proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--rules K1,K2] [--ui] [--by sohbet|isci] [--dry] "request"');
+    console.log('usage: proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--rules K1,K2] [--ui] [--by chat|worker] [--dry] "request"');
     process.exitCode = 2;
     return;
   }
@@ -201,7 +202,7 @@ async function cmdRun(args: string[]): Promise<void> {
     return;
   }
   if (opt.by !== undefined && opt.by !== 'sohbet' && opt.by !== 'isci') {
-    console.log('--by must be sohbet (the model in the chat writes the code) or isci (a worker does)');
+    console.log('--by must be chat (the model in the chat writes the code) or worker');
     process.exitCode = 2;
     return;
   }
@@ -271,7 +272,7 @@ async function cmdResume(args: string[]): Promise<void> {
   const { opt } = parse(args);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'task', 'ekip', 'by']);
   if (!opt.repo || (opt.task && opt.ekip) || [opt.task, opt.ekip].some((n) => n !== undefined && !/^[1-9]\d{0,8}$/.test(n)) || (opt.by !== undefined && !['sohbet', 'isci'].includes(opt.by))) {
-    throw new TaskError('usage: proofmill devam --repo <dir> [--task N | --ekip N] [--by sohbet|isci]');
+    throw new TaskError('usage: proofmill continue --repo <dir> [--task N | --team N] [--by chat|worker]');
   }
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
@@ -302,7 +303,7 @@ async function cmdResume(args: string[]): Promise<void> {
 /** proofmill kurallar --repo DIR: runs the tests and the robot, then says which rules of the plan a passing one carries. */
 function cmdRules(args: string[]): void {
   const { opt } = parse(args);
-  if (!opt.repo) throw new TaskError('usage: proofmill kurallar --repo <dir>');
+  if (!opt.repo) throw new TaskError('usage: proofmill rules --repo <dir>');
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
   const rules = rulesIn(repo);
@@ -409,7 +410,7 @@ async function cmdIdea(args: string[]): Promise<void> {
 /** proofmill research --repo DIR --kind fikir|plan|tasarim|hata [--dry] "question" */
 async function cmdResearch(args: string[]): Promise<void> {
   const { opt, words } = parse(args, STEP_FLAGS);
-  if (!words || !['fikir', 'plan', 'tasarim', 'hata'].includes(opt.kind)) throw new TaskError('usage: proofmill research --repo <dir> --kind <fikir|plan|tasarim|hata> [--dry] "question"');
+  if (!words || !['fikir', 'plan', 'tasarim', 'hata'].includes(opt.kind)) throw new TaskError('usage: proofmill research --repo <dir> --kind <idea|plan|design|bug> [--dry] "question"');
   await step(opt.repo, opt, (c) => researchStep(c, opt.kind as ResearchKind, words));
 }
 
@@ -460,7 +461,7 @@ async function cmdSetup(args: string[]): Promise<number> {
  */
 async function cmdTeam(args: string[]): Promise<void> {
   const { opt } = parse(args, STEP_FLAGS);
-  if (!opt.repo) throw new TaskError('usage: proofmill ekip --repo <dir> [--parts docs/proofmill/parcalar.json] [--base REF] [--only a,b] [--parallel N] [--dry]');
+  if (!opt.repo) throw new TaskError('usage: proofmill team --repo <dir> [--parts docs/proofmill/parcalar.json] [--base REF] [--only a,b] [--parallel N] [--dry]');
   if (opt.parallel !== undefined && !/^[1-5]$/.test(opt.parallel)) throw new TaskError('--parallel must be 1 to 5');
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
@@ -546,7 +547,7 @@ function cmdNew(args: string[]): void {
   console.log(`created ${dir}\nnext: npm install there and commit package-lock.json, then proofmill gates --repo "${dir}" --check`);
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
+const [cmd, ...rest] = firstNames(process.argv.slice(2));
 try {
 switch (cmd) {
   case 'setup': process.exitCode = await cmdSetup(rest); break;
@@ -568,7 +569,7 @@ switch (cmd) {
   case 'gates': cmdGates(rest); break;
   case 'tasks': cmdTasks(rest); break;
   default:
-    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | devam --repo DIR | kurallar --repo DIR | ekip --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
     process.exitCode = cmd ? 1 : 0;
 }
 } catch (e) {

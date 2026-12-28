@@ -9,7 +9,7 @@ import path from 'node:path';
 import { buildPack } from '../../context/pack.ts';
 import { baselineOf, compareToBaseline, type Baseline } from '../../gates/baseline.ts';
 import { runGate, stateId } from '../../gates/gates.ts';
-import { assemblePrompt } from '../../prompt/assemble.ts';
+import { assemblePrompt } from '../../context/assemble.ts';
 import { addFinding, gatekeeping, transition } from '../../review/findings.ts';
 import { scanEmbeddedValues, TEST_FILE } from '../../review/scans.ts';
 import { writeConfined } from '../../worktree/confined.ts';

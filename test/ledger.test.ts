@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ledger, ledgerPath, readCodexLimits, usedNow } from '../src/store/ledger.ts';
 import { loadPolicy, pickAccount, resolveRole } from '../src/router/policy.ts';
-import { checkDailyCap, LEVEL_CAP } from '../src/budget/budget.ts';
+import { checkDailyCap, LEVEL_CAP } from '../src/router/budget.ts';
 import { gatedCall } from '../src/engine/call.ts';
 import { fakeAdapter } from '../src/agents/fake.ts';
 import { Store } from '../src/store/db.ts';

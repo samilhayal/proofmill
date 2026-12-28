@@ -2,7 +2,7 @@
 // pass; a failure gets one generalizing round. Also the debug revert proof.
 
 import { proveFix } from '../../review/prove.ts';
-import { assemblePrompt } from '../../prompt/assemble.ts';
+import { assemblePrompt } from '../../context/assemble.ts';
 import { caseNames, declaredTests, hiddenLeaks, runHidden, type HiddenRun } from '../../tests/hidden.ts';
 import * as P from '../prompts.ts';
 import type { Checked, StageResult, TaskRun } from '../task-run.ts';

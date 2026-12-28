@@ -9,7 +9,7 @@ import { adapterOf } from '../agents/registry.ts';
 import { findOnPath, resolveLauncher } from '../agents/resolve.ts';
 import { execInvocation } from '../agents/run.ts';
 import type { Family } from '../agents/types.ts';
-import { preflight, type Preflight } from '../capability/preflight.ts';
+import { preflight, type Preflight } from '../agents/preflight.ts';
 import { buildAgentEnv } from '../security/env.ts';
 import type { Account } from './settings.ts';
 

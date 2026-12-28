@@ -1,7 +1,7 @@
 // Minimal JSON Schema check: type, required, properties, items, enum, additionalProperties:false.
 // Enough to reject malformed agent answers without a dependency.
 
-import type { JsonSchema } from '../agents/types.ts';
+import type { JsonSchema } from './types.ts';
 
 function typeOf(v: unknown): string {
   if (v === null) return 'null';

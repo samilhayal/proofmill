@@ -1,7 +1,7 @@
 // The one door every model call goes through: budget check → daily cap → run → record.
 // Nothing in the engine calls runAgent directly.
 
-import { checkDailyCap, checkSpend, type DailyCap } from '../budget/budget.ts';
+import { checkDailyCap, checkSpend, type DailyCap } from '../router/budget.ts';
 import { runAgent } from '../agents/run.ts';
 import type { AgentAdapter, AgentCall, AgentResult } from '../agents/types.ts';
 import type { SpendKind, Store } from '../store/db.ts';

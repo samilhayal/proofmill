@@ -8,7 +8,7 @@ import path from 'node:path';
 import { compareToBaseline } from '../../gates/baseline.ts';
 import { runGate } from '../../gates/gates.ts';
 import { PLAY_FILE } from '../../play/play.ts';
-import { assemblePrompt } from '../../prompt/assemble.ts';
+import { assemblePrompt } from '../../context/assemble.ts';
 import { redactSecrets } from '../../security/redact.ts';
 import { loadRegistry, selectSkills, SKILL_CACHE, type SelectedSkill } from '../../skills/registry.ts';
 import { weakerThan } from '../../tests/hidden.ts';

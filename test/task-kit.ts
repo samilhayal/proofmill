@@ -50,7 +50,7 @@ export function scripted(handlers: Record<string, Handler>, calls: string[] = []
       if (!key) return { ok: false, reason: `no handler for ${site.stepKey}` };
       const out = handlers[key](call, w, site) ?? {};
       if (out.tokens && sharedStore) {
-        sharedStore.db.prepare("INSERT INTO calls (run_id, task_id, step_key, kind, agent_id, family, model, ok, input_tokens, output_tokens, estimated, duration_ms, timed_out, rate_limited) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 0, 0, 0, 0, 0)").run(site.runId, site.taskId, site.stepKey, site.kind, w.agentId, w.family, w.model, out.tokens);
+        sharedStore.db.prepare("INSERT INTO calls (run_id, task_id, step_key, kind, agent_id, family, model, ok, input_tokens, output_tokens, estimated, duration_ms, timed_out, rate_limited) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 0, 0, 0, 0, 0)").run(site.runId ?? null, site.taskId ?? null, site.stepKey, site.kind, w.agentId, w.family, w.model ?? null, out.tokens);
       }
       if (out.fail) return { ok: false, reason: out.fail };
       const result: AgentResult = { agentId: w.agentId, ok: true, output: out.output ?? out.text ?? '', text: out.text ?? '', usage: { estimated: true }, durationMs: 0, exitCode: 0, timedOut: false, rateLimited: false, rawStdout: '', rawStderr: '' };

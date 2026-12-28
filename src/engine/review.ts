@@ -2,11 +2,11 @@
 // The reviewer sees the original request and the code, never the producer's own opinion.
 
 import type { JsonSchema } from '../agents/types.ts';
-import { CALL_TIMEOUT_MS, overheadTokens, tokenAlarm } from '../budget/budget.ts';
+import { CALL_TIMEOUT_MS, overheadTokens, tokenAlarm } from '../router/budget.ts';
 import { buildRepoMap } from '../context/repomap.ts';
 import { estimateTokens } from '../skills/compress.ts';
 import { buildPack } from '../context/pack.ts';
-import { assemblePrompt } from '../prompt/assemble.ts';
+import { assemblePrompt } from '../context/assemble.ts';
 import { Store, type Risk } from '../store/db.ts';
 import { packetWork } from './packet.ts';
 import type { Dispatcher } from './dispatch.ts';

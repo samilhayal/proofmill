@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { buildRepoMap, signaturesOf } from '../src/context/repomap.ts';
 import { buildPack } from '../src/context/pack.ts';
-import { tokenAlarm } from '../src/budget/budget.ts';
+import { tokenAlarm } from '../src/router/budget.ts';
 import { runReview } from '../src/engine/review.ts';
 import { codexAdapter, CODEX_DISABLED_FEATURES } from '../src/agents/codex.ts';
 import { claudeAdapter } from '../src/agents/claude.ts';

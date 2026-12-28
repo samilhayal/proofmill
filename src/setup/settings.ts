@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import os from 'node:os';
 import path from 'node:path';
 import type { Family } from '../agents/types.ts';
-import type { DailyCap } from '../budget/budget.ts';
+import type { DailyCap } from '../router/budget.ts';
 import type { Policy } from '../router/policy.ts';
 
 export interface Account {

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { sandboxWaits } from '../src/capability/preflight.ts';
+import { sandboxWaits } from '../src/agents/preflight.ts';
 import { policyDispatcher, secondEye } from '../src/engine/dispatch.ts';
 import { fakeAdapter } from '../src/agents/fake.ts';
 import { balance, resolveRole, type Policy } from '../src/router/policy.ts';

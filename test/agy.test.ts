@@ -16,7 +16,7 @@ test('agy: the prompt goes on stdin as one stream-json message, never as an argu
 
 test('agy: the last stream-json result event is the answer; ERROR status is an error', () => {
   const a = agyAdapter();
-  const run = (stdout: string) => a.parse({ stdout, stderr: '', exitCode: 0, timedOut: false, durationMs: 1 } as never);
+  const run = (stdout: string) => a.parse({ stdout, stderr: '', exitCode: 0, timedOut: false, durationMs: 1 } as never, {} as never);
   const ok = run([
     '{"event":"init","init":{"model":"m"}}',
     '{"event":"step_update","step_update":{"text_delta":"PO"}}',

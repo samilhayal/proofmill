@@ -5,9 +5,9 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execInvocation } from '../agents/run.ts';
-import { resolveLauncher } from '../agents/resolve.ts';
-import type { AgentAdapter } from '../agents/types.ts';
+import { execInvocation } from './run.ts';
+import { resolveLauncher } from './resolve.ts';
+import type { AgentAdapter } from './types.ts';
 import { buildAgentEnv } from '../security/env.ts';
 
 export interface Preflight {

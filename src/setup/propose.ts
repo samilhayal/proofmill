@@ -1,11 +1,12 @@
 // From what was found and what the owner said to a full policy, and back to a table a person can
 // read. Pure: the same input always gives the same settings.
 
+import { setupChoice, setupKey, usageLevel } from '../words.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Family } from '../agents/types.ts';
-import { LEVEL_CAP, type DailyCap } from '../budget/budget.ts';
+import { LEVEL_CAP, type DailyCap } from '../router/budget.ts';
 import { checkPolicy, PolicyError, resolveRole, usageWeight, type Policy, type Resolved, type Role, type Rung } from '../router/policy.ts';
 import { Store } from '../store/db.ts';
 import { FAMILY_OF, type Found } from './detect.ts';
@@ -166,9 +167,11 @@ export function change(found: Found[], a: Answers, line: string): Answers {
   let rest = line.trim();
   while (rest) {
     // Project names may hold spaces, so that list takes the rest of the line.
-    const m = /^yasak=(.*)$/su.exec(rest) ? ['', 'yasak', /^yasak=(.*)$/su.exec(rest)![1], ''] : /^([a-z]+)=(\S+)\s*(.*)$/su.exec(rest);
+    const names = /^(?:yasak|blocked)=(.*)$/su.exec(rest);
+    const m = names ? ['', 'yasak', names[1], ''] : /^([a-z]+)=(\S+)\s*(.*)$/su.exec(rest);
     if (!m) throw new SettingsError(`"${rest}" anlaşılmadı; ${HELP}`);
-    const [, key, value] = m;
+    const key = setupKey(m[1]);
+    const value = key === 'yasak' ? m[2] : setupChoice(m[2]);
     rest = m[3];
     if (key === 'yasak') {
       // Names are only added: a blocked project never drops out by itself.
@@ -180,7 +183,8 @@ export function change(found: Found[], a: Answers, line: string): Answers {
       out.use = use;
     } else if (key === 'kota') {
       for (const one of value.split(',')) {
-        const [family, level = ''] = one.split(':');
+        const [family, word = ''] = one.split(':');
+        const level = usageLevel(word);
         out.usage![family as Family] = /^%?\d+$/.test(level) ? Number(level.replace('%', '')) : (level as Usage);
       }
     } else if (value === 'oneri') delete out.set![key];

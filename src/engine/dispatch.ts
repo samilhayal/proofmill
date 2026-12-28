@@ -9,9 +9,9 @@ import { withReadWorktree } from '../worktree/worktree.ts';
 import { openLedger, readCodexLimits, type Ledger } from '../store/ledger.ts';
 import type { AgentCall, AgentResult } from '../agents/types.ts';
 import { balance, checkPolicy, PolicyError, resolveRole, type Policy } from '../router/policy.ts';
-import { checkDailyCap } from '../budget/budget.ts';
+import { checkDailyCap } from '../router/budget.ts';
 import { readSettings, type Settings } from '../setup/settings.ts';
-import { preflight, type Preflight } from '../capability/preflight.ts';
+import { preflight, type Preflight } from '../agents/preflight.ts';
 import type { SpendKind, Store } from '../store/db.ts';
 import { gatedCall } from './call.ts';
 

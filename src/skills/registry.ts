@@ -36,7 +36,7 @@ export const MAX_SKILL_TOKENS_PER_CALL = 2000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** One cache for every project: a task in another repository gets the same method notes. */
 export const SKILL_CACHE = path.join(ROOT, '.proofmill', 'skills-cache');
-export const DEFAULT_REGISTRY = path.join(ROOT, 'skills', 'registry.json');
+export const DEFAULT_REGISTRY = path.join(ROOT, 'config', 'skills.json');
 
 export function loadRegistry(file = DEFAULT_REGISTRY): Registry {
   const reg = JSON.parse(readFileSync(file, 'utf8')) as Registry;

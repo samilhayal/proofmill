@@ -9,7 +9,7 @@ import { compareToBaseline } from '../../gates/baseline.ts';
 import { runGate } from '../../gates/gates.ts';
 import { addFlows, FLOWS, type NewFlow } from '../../play/flows.ts';
 import { loadPlay, PLAY_FILE } from '../../play/play.ts';
-import { assemblePrompt } from '../../prompt/assemble.ts';
+import { assemblePrompt } from '../../context/assemble.ts';
 import { loadHidden, saveHidden } from '../../tests/hidden.ts';
 import { testRel, writeConfined } from '../../worktree/confined.ts';
 import * as P from '../prompts.ts';

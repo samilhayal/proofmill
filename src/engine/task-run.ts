@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CALL_TIMEOUT_MS, TALK_UNTIL, TASK_TOKEN_CAP } from '../budget/budget.ts';
+import { CALL_TIMEOUT_MS, TALK_UNTIL, TASK_TOKEN_CAP } from '../router/budget.ts';
 import { buildRepoMap } from '../context/repomap.ts';
 import { compareOtherGate, compareToBaseline, type Baseline } from '../gates/baseline.ts';
 import { checkNewDependencies } from '../gates/deps.ts';

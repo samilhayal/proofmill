@@ -75,13 +75,14 @@ test('the robot never writes to an outside service or leaves the app', { skip },
 
 test('another service on this machine is closed to the app under test unless it is named', { skip }, async () => {
   const hits: string[] = [];
+  const seen = () => hits; // read through a call: the checker takes an array found empty once for always empty
   const other = createServer((q, s) => { hits.push(q.method!); s.setHeader('access-control-allow-origin', '*'); s.end('ok'); });
   await new Promise<void>((d) => other.listen(0, '127.0.0.1', d));
   const host = `127.0.0.1:${(other.address() as { port: number }).port}`;
   const body = `<h1>Merhaba</h1><script>fetch('http://${host}/',{method:'POST'}).catch(()=>{});new WebSocket('ws://${host}/')</script>`;
   try {
     const shut = await site(body, {});
-    assert.deepEqual(hits, []);
+    assert.deepEqual(seen(), []);
     assert.match(shut.notes.join('\n'), /another local service was blocked/);
     assert.match(shut.notes.join('\n'), /live connection to .* was blocked/);
     await site(body, { allowWritesTo: [host] });

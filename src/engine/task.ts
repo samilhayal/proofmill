@@ -31,7 +31,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { MODE_BUDGET, TASK_BUDGET, VERIFY_RESERVE } from '../budget/budget.ts';
+import { MODE_BUDGET, TASK_BUDGET, VERIFY_RESERVE } from '../router/budget.ts';
 import { baselineOf } from '../gates/baseline.ts';
 import { loadGates, runGate } from '../gates/gates.ts';
 import { findingsOf, type FindingRow } from '../review/findings.ts';
