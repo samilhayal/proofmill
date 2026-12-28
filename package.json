@@ -2,12 +2,20 @@
   "name": "proofmill",
   "version": "0.1.0",
   "private": true,
-  "description": "Deterministic multi-model software factory driving claude, codex, gemini and agy CLIs.",
+  "description": "Deterministic multi-model software factory driving the claude, codex and agy command-line tools.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/samilhayal/proofmill.git" },
   "type": "module",
   "engines": { "node": ">=24" },
   "bin": { "proofmill": "src/cli.ts" },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p .",
     "proofmill": "node src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2"
   }
 }

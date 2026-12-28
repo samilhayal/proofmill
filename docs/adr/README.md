@@ -1,0 +1,10 @@
+# Decision records
+
+Only decisions that are hard to reverse, would surprise a reader and gave something up. One short file each.
+
+- [Tests decide what is done, not models](0001-tests-decide-not-models.md)
+- [A finding changes the code only through a failing test; there is no voting](0002-findings-need-a-failing-test.md)
+- [The author of the code does not write its tests](0003-author-does-not-write-the-tests.md)
+- [Parts of an app are written one after another](0004-parts-are-written-one-after-another.md)
+- [Use the command-line tools people already have, not API keys](0005-command-line-memberships-no-api-keys.md)
+- [No large synthetic benchmark; the measure is a real app](0006-no-large-synthetic-benchmark.md)
