@@ -10,4 +10,7 @@
 
 ## Kullanıcının vereceği kararlar (para, hesap, yayın)
 
+## Bitince (dal: kendi dalında kalsın · birlestir: ana dala · gonder: ana dala ve GitHub'a)
+Teslim: birlestir
+
 ## Denenemeyecek olanlar

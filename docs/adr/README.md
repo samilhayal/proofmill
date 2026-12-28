@@ -8,3 +8,4 @@ Only decisions that are hard to reverse, would surprise a reader and gave someth
 - [Parts of an app are written one after another](0004-parts-are-written-one-after-another.md)
 - [Use the command-line tools people already have, not API keys](0005-command-line-memberships-no-api-keys.md)
 - [No large synthetic benchmark; the measure is a real app](0006-no-large-synthetic-benchmark.md)
+- [Delivery is chosen at the start, and the engine carries it out](0007-delivery-is-chosen-at-the-start.md)

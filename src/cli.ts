@@ -20,6 +20,7 @@ import { play, PLAY_DIR, PLAY_FILE } from './play/play.ts';
 import { ownDispatcher, secondEye } from './engine/dispatch.ts';
 import { deskDispatcher, handBack } from './engine/desk.ts';
 import { checkpointOf, checkpoints, dropCheckpoint } from './engine/checkpoint.ts';
+import { deliver } from './engine/deliver.ts';
 import { decisionsSection, passedNames, planRules, RULE_ID, rulesIn, rulesWithoutTest } from './engine/rules.ts';
 import { TEST_FILE } from './review/scans.ts';
 import { firstNames } from './words.ts';
@@ -300,6 +301,27 @@ async function cmdResume(args: string[]): Promise<void> {
   }
 }
 
+/** proofmill deliver --repo DIR --task N | --ekip N [--approved]: hands verified work over as the agreement says. */
+function cmdDeliver(args: string[]): void {
+  const approved = args.includes('--approved');
+  const opt = flags(args.filter((a) => a !== '--approved'));
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'task', 'ekip']);
+  const n = opt.task ?? opt.ekip;
+  if (!opt.repo || !n || (opt.task !== undefined && opt.ekip !== undefined) || !/^[1-9]\d{0,8}$/.test(n)) throw new TaskError('usage: proofmill deliver --repo <dir> --task N | --team N [--approved]');
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const store = Store.forProject(repo);
+  try {
+    const r = deliver({ repo, store, kind: opt.task ? 'task' : 'ekip', id: Number(n), approved, say: (l) => console.log(`… ${l}`) });
+    const where = { dal: 'dalda duruyor', birlestir: `${r.into} dalına birleşti`, gonder: `${r.into} dalına birleşti ve gönderildi` }[r.at];
+    console.log(`${r.ok ? '✓' : '✗ teslim edilmedi;'} ${where}${r.commit ? ` (${r.commit.slice(0, 8)})` : ''}`);
+    for (const note of r.notes) console.log(`  ${note}`);
+    if (!r.ok) process.exitCode = 1;
+  } finally {
+    store.close();
+  }
+}
+
 /** proofmill kurallar --repo DIR: runs the tests and the robot, then says which rules of the plan a passing one carries. */
 function cmdRules(args: string[]): void {
   const { opt } = parse(args);
@@ -563,13 +585,14 @@ switch (cmd) {
   case 'plan-check': await cmdPlanCheck(rest); break;
   case 'devam': await cmdResume(rest); break;
   case 'kurallar': cmdRules(rest); break;
+  case 'deliver': cmdDeliver(rest); break;
   case 'done': cmdDone(rest); break;
   case 'play': await cmdPlay(rest); break;
   case 'look': await cmdLook(rest); break;
   case 'gates': cmdGates(rest); break;
   case 'tasks': cmdTasks(rest); break;
   default:
-    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
     process.exitCode = cmd ? 1 : 0;
 }
 } catch (e) {

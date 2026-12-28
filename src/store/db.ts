@@ -108,6 +108,14 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (kind, id)
 );
+CREATE TABLE IF NOT EXISTS verified (
+  kind TEXT NOT NULL,
+  id INTEGER NOT NULL,
+  commit_id TEXT NOT NULL,
+  base_id TEXT NOT NULL,
+  risk TEXT NOT NULL,
+  PRIMARY KEY (kind, id)
+);
 CREATE INDEX IF NOT EXISTS calls_task ON calls(task_id);
 CREATE INDEX IF NOT EXISTS calls_at ON calls(agent_id, at);
 `;
@@ -170,6 +178,16 @@ export class Store {
   /** Final status, only while the task is still running (an abandoned task is not overwritten). */
   finishTask(id: number, status: TaskStatus): boolean {
     return Number(this.db.prepare("UPDATE tasks SET status = ? WHERE id = ? AND status = 'running'").run(status, id).changes) === 1;
+  }
+
+  /** The exact commit that passed everything, and the one it was built on: the only thing `deliver` hands over. */
+  markVerified(kind: 'task' | 'ekip', id: number, commit: string, base: string, risk: Risk): void {
+    this.db.prepare('INSERT OR REPLACE INTO verified (kind, id, commit_id, base_id, risk) VALUES (?, ?, ?, ?, ?)').run(kind, id, commit, base, risk);
+  }
+
+  verified(kind: 'task' | 'ekip', id: number): { commit: string; base: string; risk: Risk } | undefined {
+    const r = this.db.prepare('SELECT commit_id, base_id, risk FROM verified WHERE kind = ? AND id = ?').get(kind, id) as { commit_id: string; base_id: string; risk: Risk } | undefined;
+    return r && { commit: r.commit_id, base: r.base_id, risk: r.risk };
   }
 
   /** Marks a running task failed, atomically; false when it already finished. */

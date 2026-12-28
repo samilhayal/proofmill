@@ -47,7 +47,10 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
 4. **Teknoloji.** İki üç seçenek: aylık bedel, büyüyünce bedel, risk, neden. "Para harcamam" denmişse ücretliler hiç görünmez.
    Altyapıda kendini kanıtlamış olan, tasarımda ve fikirde yeni olan. Sürüm ve sınırları resmi belgeden doğrula, `plan` araştırması kullan.
 5. **Anlaşma.** `docs/proofmill/anlasma.md`, tek sayfa: ne, kimin için, onu ayıran ne, ilk sürümde olmayacaklar, teknoloji ve bedel,
-   kullanıcının vereceği kararlar (para, hesap, yayın), denenemeyecek olanlar. Son "tamam" buradadır; sonra dönmezsin.
+   kullanıcının vereceği kararlar (para, hesap, yayın), denenemeyecek olanlar ve **bitince ne olacağı**: `Teslim: dal` (kendi dalında kalır, var olan projede öneri), `Teslim: birlestir`
+   (kontroller geçince ana dala, sıfırdan yapılan uygulamada öneri) ya da `Teslim: gonder` (ana dala ve GitHub'a, sabaha hazır).
+   Üçünü kullanıcıya şık olarak sor; `gonder` derken ana dala giden her şeyin canlı siteyi kendiliğinden güncelleyebileceğini söyle.
+   Var olan projede bu dosya yoksa yalnız bu satırla oluştur. Seçim kullanıcınındır, satırı kendin değiştirme. Son "tamam" buradadır; sonra dönmezsin.
 
 ## Üretim
 
@@ -88,7 +91,11 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
    `files` parçanın değiştireceği yerler: aynı yeri yazan iki parça sırayla çalışır. Arka planda `ekip --repo D` başlat (sırayla yürütür); her parça
    ayrı kopyada yazılır, denetlenir ve ekip dalına eklenir, her eklemede bütün denemeler yeniden koşar.
    `cakisti` ya da `birlikte-bozuk` kalan parçayı sen çöz; rapordaki `--base … --only …` komutu yalnız kalanları sürdürür.
-5. **Sonuç.** Yalnız raporu oku (`report:` satırı). `tamamlandi`: dalı uygulamanın kendi dalına birleştir; başka bir projede önce sor. `beklemede`: önce sen çöz;
+5. **Sonuç.** Yalnız raporu oku (`report:` satırı). `tamamlandi`: `deliver --repo D --task N` (ekipte `--team N`). Anlaşmadaki `Teslim:` satırını okur, birleşmiş
+   hâli yeniden dener ve birleştirir ya da gönderir; elle birleştirme ve gönderme yapma. Teslim etmediyse nedenini aynen aktar, zorlama.
+   Yüksek riskli iş kullanıcı o iş için açıkça "gönder" demeden gitmez (`--approved` yalnız o zaman). `gonder` seçildiyse anlaşma ve plan commit'lerini parçalara
+   başlamadan ana dala sen gönder; yoksa teslim "GitHub'da olmayan commit var" diye durur. `gonder`de bütün parçalar
+   bitince bir kez çalıştır; gönderdikten sonra GitHub'daki denemelerin sonucuna bak, kırmızıysa söyle. `beklemede`: önce sen çöz;
    kullanıcıya yalnız zevk, para, kapsam ya da yasal karar kalırsa sor. `dogrulanmadi`: dala güvenme. `basarisiz`: ✗ satırının nedenine
    bak, belirsizse şartnameyi netleştir. Motorun kendi kusuruysa kullanıcıya söyle.
 6. **Bütün.** `kurallar --repo D`: planın her kuralının geçen bir denemesi var mı. `play --repo D` akışları ve rastgele dokunmaları telefon ve masaüstü boyunda oynar. `look --repo D` görüntüleri

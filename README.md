@@ -132,7 +132,7 @@ These rules make a missed bug less likely, not impossible: a bug that no test an
 1. Never save the setup table before the user has seen it. Saving it is standing permission for the model calls in it.
 2. Once saved, do not ask again for each call in the table. Do ask about an account or model that is not in it, money,
    creating accounts, publishing, and anything that cannot be undone.
-3. Do not push or publish. If the user explicitly asks for that, it is a separate job.
+3. Do not push or publish by hand. `deliver` pushes if the user chose that in the agreement; anything else is a separate job the user must ask for.
 4. Do not work around the blocked projects (`blocked`) or touch live databases. Output starting with `refused:` is a refusal, not a bug.
 5. Do not change locked tests. If a test is wrong, dispute it in your report.
 6. Do not read sign-in or credential files (`auth.json`, passwords). The user signs in.
@@ -245,6 +245,29 @@ Give each part its rules: `"rules": ["K1", "K2"]`. A team is not done while a ru
 Required: `id` (lowercase letters, digits, `-`) and `request`. Optional: `mode`, `risk`, `size`, `ui`, `after`, `files`, `rules`. At most 20 parts.
 Use `--parallel 2` only for parts whose files, data and screens are truly separate.
 
+### Handing the work over
+
+One line in the agreement says what happens when the work is done. The user chooses it at the start, so nobody has to wait at the end:
+
+| Line in `docs/proofmill/anlasma.md` | What `deliver` does |
+|---|---|
+| `Teslim: dal` (or no line) | Nothing: the work stays on its branch |
+| `Teslim: birlestir` | Joins it to the main branch on this computer |
+| `Teslim: gonder` | Joins it and pushes the main branch |
+
+"Teslim" means delivery; `Delivery: branch`, `merge` or `push` work as well. The line must be committed on the main branch.
+
+```
+node src/cli.ts deliver --repo <project> --task N        a team: --team N
+```
+
+The engine decides, not a model. It delivers only the exact commit that passed, and only if every check passes again together with
+what is on the main branch now. It never forces a push. It pushes nothing when a rule of the plan has no passing test, a commit looks like it holds
+a secret, any check is red, or commits that are not on origin (yours, or ones the work stands on) would go out with it. High-risk work (sign-in, payments, deleting data) is pushed only
+with `--approved`, after the user's yes. With `gonder`, push the agreement and the plan before the first part starts. Whatever is not delivered stays on its branch, with the reason.
+
+**A push to the main branch may update a live site by itself.** Say so when the user chooses.
+
 ### After an interruption
 
 The window was closed, the computer slept, or an account reached its limit: `node src/cli.ts continue --repo <project>`.
@@ -272,6 +295,7 @@ All of them run as `node src/cli.ts <command>`.
 | `look --repo D [--shots DIR] [--producer FAMILY]` | Compares the screenshots with the plan; run `play` first | yes |
 | `continue` (`devam`) `--repo D [--task N\|--team N] [--by chat\|worker]` | Continues interrupted work after its last finished stage | yes |
 | `rules` (`kurallar`) `--repo D` | Runs the tests and the robot, then shows which rules of the plan have a passing test | no |
+| `deliver --repo D --task N\|--team N [--approved]` | Hands verified work over as the agreement says | no |
 | `tasks --repo D [--abandon N]` | Lists tasks; closes one that was cut off | no |
 | `skills [sync]` | Lists or downloads the method notes | no |
 | `review [--base REF] [--paths a,b] [--pack N] [--out F] "request"` | Reviews changes to this repository itself | yes |
@@ -283,11 +307,11 @@ On commands that call a model, `--dry` only shows who would be called.
 ## Reading the result
 
 Exit code: `0` fine · `1` the work is not finished or a check failed · `2` refused or wrong usage.
-The report is in `<project>/.proofmill/reports/`. The work stays on a local `proofmill/…` branch; the user's branch is not touched.
+The report is in `<project>/.proofmill/reports/`. The work stays on a local `proofmill/…` branch; the user's branch is touched only by `deliver`.
 
 | Status | Meaning | What to do |
 |---|---|---|
-| `tamamlandi` | Done: every check passed in a clean checkout | Merge the branch |
+| `tamamlandi` | Done: every check passed in a clean checkout | `deliver`, or merge the branch yourself |
 | `beklemede` | Waiting: a decision is open | Settle the `?` line in the report; ask the user if it is about taste, money, scope or law |
 | `dogrulanmadi` | Not verified: there is work, but it could not be confirmed | Do not trust the branch; read why |
 | `basarisiz` | Failed: the work could not be done | Read the `✗` line and make the specification clearer |

@@ -269,10 +269,15 @@ async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<
     const files = git(wt.dir, ['ls-files']).out.split('\n').filter((f) => f && TEST_FILE.test(f));
     const untested = rulesWithoutTest(rulesIn(wt.dir).filter((r) => !later.has(r.id)), passedNames(wt.dir, gates(), runs, files));
     const paused = results.some((r) => !r.ok && cp.tasks[r.id] !== undefined && !!checkpointOf(o.store, 'task', cp.tasks[r.id]));
+    const ok = results.every((r) => r.ok) && !untested.length;
+    if (ok && joined) {
+      const order: Risk[] = ['low', 'medium', 'high'];
+      o.store.markVerified('ekip', runId, head, cp.base, order[Math.max(0, ...results.map((r) => order.indexOf(r.task?.risk ?? 'high')))]);
+    }
     const file = writeTeamReport(o.repo, runId, results, untested, paused, joined ? branch : undefined);
     if (paused) saveCheckpoint(o.store, 'ekip', runId, cp, { release: true });
     else dropCheckpoint(o.store, 'ekip', runId, { own: true });
-    return { ok: results.every((r) => r.ok) && !untested.length, parts: results, untested: untested.map((r) => r.id), ...(joined ? { branch } : {}), file };
+    return { ok, parts: results, untested: untested.map((r) => r.id), ...(joined ? { branch } : {}), file };
   } finally {
     still();
     removeWorktree(wt);

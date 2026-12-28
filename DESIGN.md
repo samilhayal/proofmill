@@ -102,6 +102,14 @@ hızdan önce gelir. Aynı anda yazmak, kullanıcı isterse ya da parçalar ger�
   birlikte bozulabilir. Çakışan ya da birlikte bozan parça kendi dalında kalır, rapor kalanları sürdüren komutu verir.
 - Kullanıcının dalına dokunulmaz.
 
+## Teslim (`proofmill deliver`, `deliver.ts`)
+
+Bitince ne olacağını kullanıcı baştan, anlaşmadaki `Teslim:` satırıyla seçer: `dal`, `birlestir`, `gonder`. Satır ana daldan okunur;
+işin kendisi değiştirirse teslim edilmez. Motor yalnız geçen commit'i alır (`verified` tablosu), ana dalın bugünkü hâliyle birleştirip
+bütün kontrolleri yeniden koşar. Göndermek için ayrıca: her kuralın geçen denemesi, kırmızı kontrol olmaması, commit geçmişinde sır
+olmaması, kullanıcının gönderilmemiş commit'i olmaması. Yüksek risk `--approved` ister. Push hiçbir zaman zorlanmaz ve kullanıcının
+kendi git ayarı ve kancalarıyla yapılır. Olmayan her durumda hiçbir dal oynamaz, neden yazılır. Önce uzak dal, sonra yerel dal ilerler.
+
 ## Kaynak yönetimi
 
 - **Ortak defter** (`~/.proofmill/ledger.db`): her projenin her model çağrısı, önbellekli tokenlar ayrı.
@@ -144,6 +152,7 @@ hızdan önce gelir. Aynı anda yazmak, kullanıcı isterse ya da parçalar ger�
 | `play --repo X` | Robot kullanıcı: akışlar ve rastgele dokunmalar, telefon ve masaüstü boyunda |
 | `devam --repo X [--task N\|--ekip N]` | Yarıda kalan işi son biten aşamadan sürdürür |
 | `kurallar --repo X` | Planın hangi kuralının geçen denemesi var |
+| `deliver --repo X --task N\|--ekip N [--approved]` | Biten işi anlaşmadaki `Teslim:` satırına göre teslim eder |
 | `tasks --repo X [--abandon N]` | Görevler, yarıda kalanlar |
 | `review [--paths] [--pack N] [--out F] "talep"` | Proofmill'in kendi değişikliklerinin kör denetimi |
 

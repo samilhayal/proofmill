@@ -191,6 +191,7 @@ async function work(t: TaskRun, cp: TaskCheckpoint, resumed?: string): Promise<T
     t.report.risk = t.risk;
     // An abandoned task (proofmill tasks --abandon) keeps its status; this worker does not overwrite it.
     if (!store.finishTask(taskId, status)) t.log('status', false, `task was abandoned while running; result ${status} not recorded`);
+    else if (status === 'tamamlandi' && t.report.commit) store.markVerified('task', taskId, t.report.commit, cp.base, t.risk);
     if (status === 'tamamlandi') o.onDone?.(t.report); // whoever ordered it notes the commit before the record goes
     keepOrClose(status);
     t.report.findings = findingsOf(store, taskId).map((f: FindingRow) => ({ id: f.id, severity: f.severity, status: f.status, claim: f.claim }));

@@ -41,7 +41,7 @@ export function planRules(plan: string): PlanRule[] {
   return rules;
 }
 
-const readIf = (dir: string, file: string) => {
+export const readIf = (dir: string, file: string) => {
   const full = path.join(dir, file);
   return existsSync(full) ? readFileSync(full, 'utf8') : '';
 };

@@ -146,6 +146,7 @@ test('cut while writing: the tests are not paid for again and half-done files ar
   assert.match(prompt, /Its unfinished changes are already in this/);
   assert.deepEqual(l.calls, ['acceptance', 'produce-0 (cut)', 'produce-0', 'review']);
   assert.equal(l.store.task(id).status, 'tamamlandi');
+  assert.equal(l.store.verified('task', id)?.commit, r.commit);
   assert.equal(checkpointOf(l.store, 'task', id), undefined);
   assert.equal(l.g('for-each-ref', 'refs/proofmill').trim(), '');
   assert.equal(l.g('worktree', 'list').trim().split('\n').length, 1);
@@ -288,6 +289,7 @@ test('a cut team keeps the joined part, goes on with the open one, and passes de
   const prompts: string[] = [];
   const r = await resumeTeam({ ...o, runId: team.id, dispatcher: scripted({ produce: (c, w, s) => { prompts.push(c.prompt); return writes(c, w, s); } }) });
   assert.ok(r.ok, JSON.stringify(r.parts));
+  assert.deepEqual(l.store.verified('ekip', team.id), { commit: l.g('rev-parse', r.branch!).trim(), base: l.g('rev-parse', 'HEAD').trim(), risk: 'low' });
   assert.deepEqual(prompts.map((p) => /<request>\nwrite (\w+)/.exec(p)![1]), ['iki', 'uc']);
   assert.match(prompts[1], /<earlier_decisions>\n- bir: bir is a file\n- iki: iki is a file/);
   for (const f of ['bir', 'iki', 'uc']) assert.equal(l.g('show', `${r.branch}:${f}.txt`), f);
@@ -315,6 +317,7 @@ test('a team is not done while a rule of the plan has no passing test', () => la
   const r = await runTeam({ ...o, dispatcher: d, parts: [PART('bir')] });
   assert.equal(r.parts[0].ok, true, JSON.stringify(r.parts));
   assert.deepEqual([r.ok, r.untested], [false, ['K2']]);
+  assert.equal(l.store.verified('ekip', Number(/ekip-(\d+)/.exec(r.branch!)![1])), undefined, 'not to be delivered');
   assert.match(readFileSync(r.file, 'utf8'), /Denemesi olmayan kurallar[^\n]*\n- K2: b/);
   const part = await runTeam({ ...o, dispatcher: d, parts: [PART('bir'), PART('iki', { rules: ['K2'] })], only: ['bir'] });
   assert.equal(part.ok, true, 'a rule of a part left for later is not missed yet');

@@ -1,8 +1,8 @@
 // English names for the commands, options and setup choices that were first named in Turkish. Both
 // work; everything behind this file knows only the first name.
 
-const COMMANDS: Record<string, string> = { team: 'ekip', continue: 'devam', rules: 'kurallar' };
-const FLAGS: Record<string, string> = { '--team': '--ekip', '--permission': '--izin' };
+const COMMANDS: Record<string, string> = { team: 'ekip', continue: 'devam', rules: 'kurallar', teslim: 'deliver' };
+const FLAGS: Record<string, string> = { '--team': '--ekip', '--permission': '--izin', '--onayli': '--approved' };
 const VALUES: Record<string, Record<string, string>> = {
   '--by': { chat: 'sohbet', worker: 'isci' },
   '--kind': { idea: 'fikir', design: 'tasarim', bug: 'hata' },
