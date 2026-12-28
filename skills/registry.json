@@ -1,0 +1,12 @@
+{
+  "_note": "Method notes the engine puts into a step, pinned to commits. Only notes a step really uses are listed. Adding one or moving a pin needs the owner's approval.",
+  "repos": {
+    "caveman": { "repo": "JuliusBrussee/caveman", "sha": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97", "license": "Apache-2.0" },
+    "anthropics": { "repo": "anthropics/skills", "sha": "c82f95bc9d46711013adb11f692bcd915f559ce0", "license": "per-skill (see LICENSE.txt in skill folder)" }
+  },
+  "skills": [
+    { "id": "surgical-patch", "source": "caveman", "path": "skills/surgical-patch/SKILL.md", "steps": ["implement"] },
+    { "id": "investigate-first", "source": "caveman", "path": "skills/investigate-first/SKILL.md", "steps": ["bugfix"] },
+    { "id": "frontend-design", "source": "anthropics", "path": "skills/frontend-design/SKILL.md", "steps": ["frontend"] }
+  ]
+}

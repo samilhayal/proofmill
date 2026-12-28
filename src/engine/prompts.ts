@@ -1,0 +1,178 @@
+// Step prompts for the task engine. Short, result-first, and they say where to look:
+// the engine has already found the files, so a worker is told not to search the repository.
+
+import type { JsonSchema } from '../agents/types.ts';
+import { FLOWS_SCHEMA } from '../play/flows.ts';
+
+const fileList: JsonSchema = {
+  type: 'array',
+  items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false },
+};
+
+export const acceptanceSchema = (flows: boolean): JsonSchema => ({
+  type: 'object',
+  properties: { visible: fileList, hidden: fileList, ...(flows ? { flows: FLOWS_SCHEMA } : {}), notes: { type: 'string' } },
+  required: ['visible', 'hidden', ...(flows ? ['flows'] : []), 'notes'],
+  additionalProperties: false,
+});
+
+/** A low-risk screen task: the robot's flows are the acceptance, files only for real logic. */
+export const FLOWS_ONLY = `This is a small screen change: leave "visible" and "hidden" empty. The flows are the check.`;
+
+export const ACCEPTANCE = `Write acceptance tests for the request below, from the request and the interfaces only.
+- Do not implement anything. Tests must fail on the current code and pass once the request is done.
+- Use the project's test runner and file naming (see <test_runner> and <existing_tests>).
+- Put most cases in "visible". Put 1-3 extra cases in "hidden": other inputs for the same behaviour,
+  so code that special-cases the visible tests fails them. Hidden tests must not repeat visible titles.
+- Paths are relative to the repo root and must be test files. Do not browse the repository.
+- Return files only inside your JSON answer. Do not create, edit or run any file: the engine
+  writes and runs them. Your whole reply is the JSON object, nothing else.`;
+
+export const REPRO_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    test: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false },
+    root_cause: { type: 'string' },
+    evidence: { type: 'string' },
+  },
+  required: ['test', 'root_cause', 'evidence'],
+  additionalProperties: false,
+};
+
+export const REPRO = `Write one test that reproduces the reported bug, and state its root cause.
+- The test must fail on the current code because of this bug, and pass once it is fixed.
+- root_cause: the exact place (file:line) and why it is wrong. evidence: what in the code shows it.
+- Use the files in <context>; read at most 3 more. Do not fix the bug.
+- Return files only inside your JSON answer. Do not create, edit or run any file: the engine
+  writes and runs them. Your whole reply is the JSON object, nothing else.`;
+
+export const PRODUCE = `Make the change described in <request>. Work only inside this directory.
+- Make the tests listed in <acceptance_tests> pass. Do not edit, delete, skip or weaken them, or
+  change test settings; the engine checks this and stops the task.
+- If a listed test is wrong (it contradicts <request> or the project's own rules), do not bend the
+  code or its types to fit it. Write the correct code and end your report with one line per test:
+  TEST_WRONG: <test file>:<line> - <what the request or the code says instead>
+- New logic without a listed test needs one you write yourself (new files are fine).
+- The engine also rejects copied code, new exports nobody uses, raw HTML from values, SQL or shell
+  commands built from values, and similar known holes.
+- Do not add a dependency unless the request needs it; the engine checks every new package.
+- Handle errors explicitly; do not swallow them.
+- Start from the files in <context>; do not search the whole repository.
+- <parallel_work>, if there, is what other workers are building right now: do not build it or touch
+  its files. <seen_before>, if there, lists mistakes that already cost a round here.
+- End with a short report: what changed (file list), what you ran, what is left.`;
+
+export const FIX = `The previous attempt did not pass the engine's checks. Fix only what <failures> shows.
+Same rules as before: tests and test settings stay as they are; no swallowed errors.
+If a failing test is itself wrong, do not bend the code to it; end with a line
+TEST_WRONG: <test file>:<line> - <what the request or the code says instead>
+End with a short report: what changed, what you ran.`;
+
+export const TEST_FIX = `The tests you wrote do not pass the project's type check, before any change was made.
+Return corrected versions of the files in <tests>. <type_errors> shows what is wrong; <repo_map> holds
+the real types. An import of something the request asks to create may stay unresolved.
+- Keep the same paths, the same test names and every check. Do not weaken anything.
+- Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
+
+export const TEST_CRITIC = `Another model wrote <tests> for <request>, before the code exists. Once locked, they decide
+what "works" means. Say what it forgot and what it got wrong; you do not write the tests.
+- missing: behaviour that <request> or <plan> states, or a wrong, empty, repeated or limit input whose
+  result follows from them, that no test checks. The most costly first, at most 5.
+- wrong: a test that contradicts <request>, <plan> or the project's own types and rules, or that would
+  fail a correct implementation because it fixes something nobody asked for.
+- "from" is the sentence it follows from. Without one, leave the point out: do not invent rules.
+- Files under "hidden" are kept from the author of the code; name them as you name the others.
+- An empty list is a fine answer. Your whole reply is the JSON object. Do not browse, create or run files.`;
+
+export const TEST_CRITIC_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { points: { type: 'array', items: {
+    type: 'object',
+    properties: { kind: { enum: ['missing', 'wrong'] }, where: { type: 'string' }, problem: { type: 'string' }, from: { type: 'string' } },
+    required: ['kind', 'where', 'problem', 'from'],
+    additionalProperties: false,
+  } } },
+  required: ['points'],
+  additionalProperties: false,
+};
+
+export const TEST_ANSWER = `<tests> are yours. Another model read them and raised <points>. Judge each one against
+<request> and the project's real types and rules, not by who is right more often.
+- Accept it only if it follows from them; otherwise reject it and say what they really ask for.
+- For an accepted "missing" point add a test case, for a "wrong" one correct the case under its old name.
+- Return whole files, and only new or changed ones: "visible" or "hidden" as before. Keep every other
+  case, name and check. "flows", if asked for, holds only additional robot flows, with new names.
+- One entry in "answers" per point, in the same order.
+- Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
+
+export const testAnswerSchema = (flows: boolean): JsonSchema => ({
+  type: 'object',
+  properties: {
+    answers: { type: 'array', items: { type: 'object', properties: { accepted: { type: 'boolean' }, why: { type: 'string' } }, required: ['accepted', 'why'], additionalProperties: false } },
+    visible: fileList, hidden: fileList, ...(flows ? { flows: FLOWS_SCHEMA } : {}),
+  },
+  required: ['answers', 'visible', 'hidden', ...(flows ? ['flows'] : [])],
+  additionalProperties: false,
+});
+
+export const TEST_FIX_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { files: fileList },
+  required: ['files'],
+  additionalProperties: false,
+};
+
+export const DISPUTE = `The worker who wrote the code says some acceptance tests are wrong. Judge each claim
+against <request> and the project's real types and rules in <context>, not against the code's author.
+- If the claim is right, return the corrected test file. Correct only the disputed point; keep every
+  other case, every test name and check. If the claim is wrong, return no file for it and say why.
+- "upheld" is true only if at least one claim is right.
+- Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
+
+export const DISPUTE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { upheld: { type: 'boolean' }, reason: { type: 'string' }, files: fileList },
+  required: ['upheld', 'reason', 'files'],
+  additionalProperties: false,
+};
+
+export const WITH_PROOF = `For every critical or high finding also write its proof in "test": one test file that
+fails on the current code because of that defect and passes once it is fixed. Use the project's
+runner (<test_runner>) and file naming, a new path relative to the repo root, and only names you can see
+in the Context. Only a finding whose test fails here changes the code. If you are sure of a serious
+defect but no test can show it, report it with path and content "": the owner decides then. Also leave
+them "" for medium and low findings.
+Write no other file; the engine runs the tests.`;
+
+export const REBUT = `Another reviewer reports the serious defects in <findings> about the change in <context>. No test
+has shown them yet. Try to refute each one: follow the code yourself and look for what already prevents it.
+- stands = false: say exactly what in the code or the request makes it no defect.
+- stands = true: only if you can name the input or order of events that breaks it. Then write the proof in
+  "test": one test file that fails on the current code because of that defect and passes once it is fixed,
+  with the project's runner (<test_runner>), a new path relative to the repo root, and only names you can
+  see here. If no test can show it, leave path and content "".
+- "proof" tells whether its own test was run and passed: then it did not show the defect.
+- One verdict per finding, with its id. Your whole reply is the JSON object; the engine runs the tests.`;
+
+export const REBUT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { verdicts: { type: 'array', items: {
+    type: 'object',
+    properties: {
+      id: { type: 'integer' }, stands: { type: 'boolean' }, reason: { type: 'string' },
+      test: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false },
+    },
+    required: ['id', 'stands', 'reason', 'test'],
+    additionalProperties: false,
+  } } },
+  required: ['verdicts'],
+  additionalProperties: false,
+};
+
+export const FINDING_FIX = `Fix the proven defects in <findings>. Each has a test in <proof_tests> that fails now.
+Make those tests pass without editing them. Keep all other tests passing.
+End with a short report: what changed, what you ran.`;
+
+export function section(name: string, body: string): string {
+  return `<${name}>\n${body.trimEnd()}\n</${name}>`;
+}

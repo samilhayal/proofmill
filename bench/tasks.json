@@ -1,0 +1,32 @@
+[
+  {
+    "id": "bug-remove",
+    "mode": "debug",
+    "risk": "medium",
+    "request": "Sepetten bir ürünün son adedi çıkarılınca yanlış satır siliniyor: ['a','b'] sepetinde removeItem(cart, 'b', 1) yapınca 'a' kayboluyor, 'b' kalıyor. Düzelt."
+  },
+  {
+    "id": "bug-format",
+    "mode": "debug",
+    "risk": "medium",
+    "request": "formatCents(123405) '1.234,5 TL' döndürüyor, '1.234,05 TL' olmalı. Kuruşu tek haneli olan tutarlar yanlış görünüyor. Düzelt."
+  },
+  {
+    "id": "quick-tocents",
+    "mode": "quick",
+    "risk": "low",
+    "request": "toCents(1.005) 100 döndürüyor, 101 olmalı; toCents(2.675) de 267 yerine 268 olmalı. Ondalık kayan nokta hatası. toCents her zaman en yakın kuruşa doğru yuvarlasın (yarım yukarı)."
+  },
+  {
+    "id": "feat-discount",
+    "mode": "feature",
+    "risk": "medium",
+    "request": "src/cart.js içine totalCents(cart, code) ekle. İndirim kodları: 'YUZDE10' ara toplamın %90'ı (sonucu en yakın kuruşa yuvarla, yarım yukarı: 11110,5 → 11111), 'IND50' ara toplamdan 5000 kuruş düşer, kod verilmezse (undefined) indirim yok. Toplam asla eksiye düşmesin (en az 0). Bilinmeyen kodda açık bir hata fırlat. Küçük/büyük harf fark etmesin."
+  },
+  {
+    "id": "feat-reserve",
+    "mode": "feature",
+    "risk": "medium",
+    "request": "src/inventory.js içine stok rezervasyonu ekle: reserve(inv, sku, qty) rezerve eder, release(inv, sku, qty) bırakır. available(inv, sku) artık rezerve edilenleri düşerek göstersin. Mevcut stoktan fazlasını rezerve etmek ve rezerve edilenden fazlasını bırakmak açık hata fırlatsın; qty pozitif tam sayı olmalı. restock rezervasyonları korusun."
+  }
+]

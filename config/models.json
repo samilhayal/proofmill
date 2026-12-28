@@ -1,0 +1,120 @@
+{
+  "_note": "What the factory knows about models; the same for everybody. `proofmill setup` turns it into the owner's own policy (~/.proofmill/settings.json), using only the accounts that person has.",
+  "_rules": [
+    "families: patterns tried in order against the models an account really lists; the first match wins.",
+    "roles.wish: best first, as family.tier or family.tier.high, when there is more than one family. A family that is missing here cannot do the job (no web search, no pictures).",
+    "roles.solo: the tiers used when there is only one membership. Judging goes to the strong model in a fresh session; the security review goes to the other model, because two models miss different things.",
+    "High effort is never the first choice.",
+    "share: the options are about equally good, so the owner's usage shares decide who goes first. Never set it on tests, reviews or hard production."
+  ],
+  "_evidence": {
+    "date": "2026-12-19",
+    "caveat": "Third-party aggregators; numbers differ by harness. Starting point only; own measurements override.",
+    "terminal_bench_4_1": {
+      "gpt-6.3-astra": "68.2 (Snorkel) / 71.7 (Vals) / 66.7 (AA)",
+      "claude-opus-5-5": "65.8 (Snorkel) / 62.1 (Vals)",
+      "claude-sonnet-5-5": "63.9 (Snorkel) / 63.6 (Vals) / 65.2 (AA)",
+      "gemini-4-neon": "61.2 (Snorkel) / 63.6 (Vals)",
+      "gemini-helium": "60.0 (Google, launch 2026-12-18)",
+      "gpt-6.2-sol": "61.5 (Snorkel) / 58.1 (Vals) / 53.5 (AA)",
+      "gemini-4-hydrogen": "53.5 (Vals) / 59.7 (Google)"
+    },
+    "price_per_1M_in_out_usd": {
+      "gpt-6.3-astra": "8 / 40",
+      "gpt-6.2-sol": "2 / 10",
+      "claude-opus-5-5": "4 / 20",
+      "claude-sonnet-5-5": "2 / 10",
+      "gemini-4-neon": "3 / 15",
+      "gemini-helium": "1.5 / 7.5",
+      "gemini-4-hydrogen": "1.5 / 7.5"
+    },
+    "cost_per_task_codex_medium": "astra 6.3 $1.05 vs sol $0.57 (one source)",
+    "helium": "Half Neon price, AA Intelligence Index 55 (Sonnet 5.5: 52); Google claims fewer tokens and 40% fewer reverted edits; one independent test found it cost more in 2 of 3 runs.",
+    "code_review": "No reliable cross-family ranking; reviewer choice rests on family diversity + evidence rules, then own measurement.",
+    "effort": "No public data on effort scaling. Medium first; high only as a one-step escalation after a failed medium attempt."
+  },
+  "families": {
+    "claude": {
+      "everyday": ["^sonnet$"],
+      "strong": ["^opus$"]
+    },
+    "gpt": {
+      "everyday": ["-sol$"],
+      "strong": ["-astra$"]
+    },
+    "gemini": {
+      "everyday": ["helium-medium$", "-medium$"],
+      "strong": ["neon-medium$", "-medium$"]
+    }
+  },
+  "roles": {
+    "produce_low": {
+      "wish": ["gpt.everyday", "gemini.everyday", "claude.everyday"],
+      "solo": ["everyday", "strong"],
+      "share": true,
+      "why": "small work; any everyday model is good enough"
+    },
+    "produce_medium": {
+      "wish": ["gpt.everyday", "gpt.strong", "claude.everyday", "gemini.strong"],
+      "solo": ["everyday", "strong"],
+      "why": "the stronger model only after the everyday one failed"
+    },
+    "produce_high": {
+      "wish": ["gpt.strong", "gpt.strong.high", "claude.strong", "claude.strong.high", "gemini.strong"],
+      "solo": ["strong", "strong.high"],
+      "why": "hard work starts on the strong model; high effort only after a failure"
+    },
+    "acceptance_tests": {
+      "wish": ["gpt.everyday", "gemini.everyday", "claude.everyday"],
+      "solo": ["strong", "everyday"],
+      "why": "tests before the code, by a family that will not write it"
+    },
+    "review_of_gpt": {
+      "wish": ["claude.everyday", "gemini.everyday"],
+      "solo": ["strong", "strong.high"],
+      "why": "Claude found the most in measured reviews; Gemini found nothing and stays as fallback"
+    },
+    "review_of_gemini": {
+      "wish": ["gpt.everyday", "claude.everyday", "gpt.everyday.high"],
+      "solo": ["strong", "strong.high"],
+      "why": "another family"
+    },
+    "review_of_claude": {
+      "wish": ["gpt.everyday", "gpt.everyday.high", "gemini.everyday"],
+      "solo": ["strong", "strong.high"],
+      "why": "another family"
+    },
+    "review_security": {
+      "wish": ["claude.everyday", "gpt.everyday", "gemini.everyday"],
+      "solo": ["everyday", "strong"],
+      "why": "high risk only: a second, independent review with a security lens"
+    },
+    "second_eye": {
+      "wish": ["claude.everyday", "gpt.everyday", "gemini.everyday", "claude.strong", "gpt.strong", "gemini.strong"],
+      "solo": ["everyday", "strong"],
+      "why": "argues with the first judge of a plan, tests or code; another family, or at least another model"
+    },
+    "factory_self_review": {
+      "wish": ["gpt.everyday", "gemini.everyday", "claude.everyday"],
+      "solo": ["strong", "everyday"],
+      "why": "blind review of the current changes (`proofmill review`)"
+    },
+    "research": {
+      "wish": ["gpt.everyday", "claude.everyday"],
+      "solo": ["everyday", "strong"],
+      "share": true,
+      "why": "web research; at most 20 searches or pages, kept 30 days"
+    },
+    "plan_check": {
+      "wish": ["gpt.everyday", "gemini.everyday", "claude.everyday"],
+      "solo": ["strong", "everyday"],
+      "share": true,
+      "why": "reads the plan with no memory of the talk"
+    },
+    "look": {
+      "wish": ["claude.everyday", "gpt.everyday"],
+      "solo": ["strong", "everyday"],
+      "why": "judges screenshots against the plan; never the family that wrote the screens"
+    }
+  }
+}

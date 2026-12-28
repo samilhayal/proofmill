@@ -1,0 +1,13 @@
+{
+  "name": "proofmill",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deterministic multi-model software factory driving claude, codex, gemini and agy CLIs.",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "bin": { "proofmill": "src/cli.ts" },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "proofmill": "node src/cli.ts"
+  }
+}

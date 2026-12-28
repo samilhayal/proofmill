@@ -1,0 +1,498 @@
+#!/usr/bin/env node
+// proofmill CLI. What setup saved is the permission to call models; --dry only shows who would be asked.
+
+import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { defaultAgents } from './agents/registry.ts';
+import { readAgyUsage } from './quota/agy-usage.ts';
+import { loadRegistry, readCached, SKILL_CACHE, syncSkills } from './skills/registry.ts';
+import { runReview } from './engine/review.ts';
+import { PolicyError } from './router/policy.ts';
+import { detect } from './setup/detect.ts';
+import { hasSettings, readSettings, SettingsError } from './setup/settings.ts';
+import { foundLines, runSetup } from './setup/setup.ts';
+import { buildRepoMap } from './context/repomap.ts';
+import { ideaStep, lookStep, planCheckStep, researchStep, type ResearchKind, type StepContext, type StepResult } from './engine/steps.ts';
+import { DESIGN_FILE } from './engine/stages/produce.ts';
+import { play, PLAY_DIR, PLAY_FILE } from './play/play.ts';
+import { ownDispatcher, secondEye } from './engine/dispatch.ts';
+import { deskDispatcher, handBack } from './engine/desk.ts';
+import { readParts, runTeam } from './engine/team.ts';
+import { assertAllowedProject, runTask, TaskError, type Mode } from './engine/task.ts';
+import { Store, type Risk } from './store/db.ts';
+import { CALL_TIMEOUT_MS, localMidnightUtc, MODE_BUDGET, TASK_BUDGET, TASK_TOKEN_CAP } from './budget/budget.ts';
+import { openLedger, readCodexLimits, usedNow } from './store/ledger.ts';
+import { loadGates, runGate } from './gates/gates.ts';
+
+/**
+ * proofmill status: how full each account is (real codex limit readings plus factory usage from the
+ * shared ledger), today's use against its daily cap, and calls still running anywhere on this machine.
+ */
+function cmdStatus(): void {
+  const ledger = openLedger();
+  const now = new Date();
+  const since = (h: number) => new Date(now.getTime() - h * 3600_000).toISOString().replace('T', ' ').slice(0, 19);
+  const { accounts, caps } = readSettings();
+  const fmtReset = (sec: number) => new Date(sec * 1000).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  for (const a of defaultAgents(accounts)) {
+    const today = ledger.agentUsageSince(a.id, localMidnightUtc(now));
+    const cap = caps[a.id];
+    const u5 = ledger.agentUsageSince(a.id, since(5));
+    const u7 = ledger.agentUsageSince(a.id, since(24 * 7));
+    const home = a.fixedEnv.CODEX_HOME;
+    const l = home ? readCodexLimits(a.id, home) : undefined;
+    const p5 = usedNow(l?.primary, now);
+    const p7 = usedNow(l?.secondary, now);
+    const limit = l
+      ? `limit 5s %${p5}${p5 && l.primary ? ` (sıfırlanma ${fmtReset(l.primary.resetsAt)})` : ''} · hafta %${p7}${p7 && l.secondary ? ` (sıfırlanma ${fmtReset(l.secondary.resetsAt)})` : ''} · okuma ${new Date(l.at).toLocaleString('tr-TR')}`
+      : home ? 'limit okuması yok' : '';
+    console.log(`${a.id.padEnd(13)} proofmill: 5s ${u5.calls} çağrı/${Math.round(u5.tokens / 1000)}k · 7g ${u7.calls}/${Math.round(u7.tokens / 1000)}k${cap ? ` · bugün ${today.calls}/${cap.dailyCalls} çağrı, ${Math.round(today.tokens / 1000)}k/${cap.dailyTokens / 1000}k` : ''}${limit ? ` · ${limit}` : ''}`);
+  }
+  if (accounts.some((a) => a.cli === 'agy')) for (const w of readAgyUsage()) if (/gemini/i.test(w.pool)) console.log(`agy  ${w.pool} · ${w.window}: %${w.remainingPct} kaldı${w.resetsAt ? ` (sıfırlanma ${new Date(w.resetsAt).toLocaleString('tr-TR')})` : ''}`);
+  const running = ledger.db.prepare("SELECT agent_id, project, at FROM calls WHERE status = 'pending' AND at >= ?").all(since(2)) as { agent_id: string; project: string | null; at: string }[];
+  console.log(running.length ? `süren çağrılar: ${running.map((r) => `${r.agent_id} (${r.project ?? '?'}, ${r.at} UTC)`).join('; ')}` : 'süren çağrı yok');
+}
+
+/** A mistyped --dry must not start real work: only the flags a command has are taken. */
+function known(flag: string, names: string[]): string {
+  if (!names.includes(flag.slice(2))) throw new TaskError(`unknown option ${flag}`);
+  return flag.slice(2);
+}
+
+function valueOf(args: string[], i: number): string {
+  if (args[i] === undefined || args[i].startsWith('--')) throw new TaskError(`${args[i - 1]} needs a value`);
+  return args[i];
+}
+
+/** --pack: a whole number of tokens between 5,000 and 60,000. */
+function packTokens(v: string): number {
+  const n = Number(v);
+  if (!/^\d+$/.test(v) || n < 5_000 || n > 60_000) throw new TaskError('--pack must be a whole number between 5000 and 60000');
+  return n;
+}
+
+function flags(args: string[]): Record<string, string> {
+  const opt: Record<string, string> = {};
+  for (let i = 0; i < args.length; i++) {
+    if (!args[i].startsWith('--')) continue;
+    const next = args[i + 1];
+    opt[args[i].slice(2)] = next && !next.startsWith('--') ? (i++, next) : ''; // bare flag: empty value
+  }
+  return opt;
+}
+
+/**
+ * proofmill gates --repo <dir> [--check] [--save]: the checks the engine will run in a project
+ * (UAEF: gates are confirmed by the owner, not guessed silently). --check runs each once on the
+ * current tree; --save writes the detected list to proofmill.gates.json so it stays fixed.
+ */
+function cmdGates(args: string[]): void {
+  const opt = flags(args);
+  if (!opt.repo) {
+    console.log('usage: proofmill gates --repo <dir> [--check] [--save]');
+    process.exitCode = 2;
+    return;
+  }
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo); // gates run project commands: blocked projects stay blocked
+  const file = path.join(repo, 'proofmill.gates.json');
+  const fixed = existsSync(file);
+  const gates = loadGates(repo);
+  console.log(fixed ? 'gates from proofmill.gates.json (confirmed):' : 'gates detected from package.json (not confirmed yet):');
+  if (!gates.length) console.log('  none: the factory needs at least a test gate');
+  for (const g of gates) console.log(`  ${g.kind.padEnd(9)} ${g.name.padEnd(12)} ${g.cmd} ${g.args.join(' ')}`);
+  if (!gates.some((g) => g.kind === 'test')) console.log('  no test gate: tasks cannot run here yet');
+  if (opt.check !== undefined) {
+    for (const g of gates) {
+      const r = runGate(repo, g);
+      const t = r.tests ? `, ${r.tests.executed} test(s) ran, ${r.tests.failed} failed` : '';
+      console.log(`  ${r.ok ? '✓' : '✗'} ${g.name}: ${r.ok ? 'passes' : r.reason ?? 'fails'}${t}`);
+    }
+  }
+  if (opt.save !== undefined) {
+    if (fixed) console.log('proofmill.gates.json already exists; edit it by hand to change it');
+    else if (!gates.length) console.log('nothing to save');
+    else {
+      writeFileSync(file, `${JSON.stringify({ gates }, null, 2)}\n`);
+      console.log(`saved ${file}; commit it so every task uses the same checks`);
+    }
+  }
+}
+
+/**
+ * proofmill tasks --repo <dir> [--abandon N]: the project's tasks and their state. A task still
+ * "running" with no recent call was probably cut off (window closed, machine slept).
+ */
+function cmdTasks(args: string[]): void {
+  const opt = flags(args);
+  if (!opt.repo) {
+    console.log('usage: proofmill tasks --repo <dir> [--abandon N]');
+    process.exitCode = 2;
+    return;
+  }
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  if (opt.abandon !== undefined && !/^[1-9]\d{0,8}$/.test(opt.abandon)) {
+    console.log('--abandon needs a task number, e.g. --abandon 3');
+    process.exitCode = 2;
+    return;
+  }
+  const store = Store.forProject(repo);
+  // A call never runs longer than the longest call timeout; past that with no new call, the
+  // worker is gone (a pending row then is an orphan from a process that died mid-call).
+  const staleBefore = new Date(Date.now() - (Math.max(...Object.values(CALL_TIMEOUT_MS)) + 15 * 60_000)).toISOString().replace('T', ' ').slice(0, 19);
+  const lastActivity = (id: number) =>
+    (store.db.prepare('SELECT MAX(at) AS a FROM (SELECT at FROM calls WHERE task_id = ? UNION ALL SELECT r.created_at FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.id = ?)').get(id, id) as { a: string | null }).a ?? '';
+  try {
+    if (opt.abandon !== undefined) {
+      const id = Number(opt.abandon);
+      const row = store.db.prepare('SELECT status FROM tasks WHERE id = ?').get(id) as { status: string } | undefined;
+      if (!row) console.log(`no task ${id}`);
+      else if (row.status !== 'running' && row.status !== 'pending') console.log(`task ${id} is ${row.status}; only a running task can be abandoned`);
+      else if (lastActivity(id) >= staleBefore) console.log(`task ${id} had activity in the last 45 minutes; it may still be running, so it is not abandoned`);
+      else if (store.abandonTask(id)) console.log(`task ${id} marked basarisiz (abandoned); its branch, if any, is kept`);
+      else console.log(`task ${id} finished meanwhile; nothing changed`);
+      return;
+    }
+    const rows = store.db
+      .prepare('SELECT t.id, t.title, t.risk, t.status, r.mode FROM tasks t JOIN runs r ON r.id = t.run_id ORDER BY t.id DESC LIMIT 30')
+      .all() as { id: number; title: string; risk: string; status: string; mode: string }[];
+    if (!rows.length) console.log('no tasks in this project yet');
+    for (const r of rows) {
+      const stale = r.status === 'running' && lastActivity(r.id) < staleBefore;
+      console.log(`#${String(r.id).padEnd(4)} ${r.status.padEnd(12)} ${r.mode}/${r.risk.padEnd(6)} ${r.title}${stale ? '  ← cut off? (no activity for 45+ min)' : ''}`);
+    }
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--by sohbet|isci] [--dry] "request"
+ * --dry only shows the plan: which role resolves to which account, model and effort, and the call
+ * budget. No model is called then.
+ */
+async function cmdRun(args: string[]): Promise<void> {
+  const [modeArg, ...restArgs] = args;
+  const opt: Record<string, string> = {};
+  const words: string[] = [];
+  for (let i = 0; i < restArgs.length; i++) {
+    if (['--dry', '--go', '--ui'].includes(restArgs[i])) opt[restArgs[i].slice(2)] = '1';
+    else if (restArgs[i].startsWith('--')) opt[known(restArgs[i], ['repo', 'base', 'risk', 'size', 'by'])] = valueOf(restArgs, ++i);
+    else words.push(restArgs[i]);
+  }
+  const mode = modeArg as Mode;
+  if (!['quick', 'feature', 'debug'].includes(mode) || !opt.repo || !words.length) {
+    console.log('usage: proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--ui] [--by sohbet|isci] [--dry] "request"');
+    process.exitCode = 2;
+    return;
+  }
+  if (opt.size !== undefined && !['S', 'M', 'L'].includes(opt.size)) {
+    console.log('--size must be S, M or L');
+    process.exitCode = 2;
+    return;
+  }
+  if (opt.by !== undefined && opt.by !== 'sohbet' && opt.by !== 'isci') {
+    console.log('--by must be sohbet (the model in the chat writes the code) or isci (a worker does)');
+    process.exitCode = 2;
+    return;
+  }
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const risk = (opt.risk ?? (mode === 'quick' ? 'low' : 'medium')) as Risk;
+  const request = words.join(' ');
+  const store = Store.forProject(repo);
+  try {
+    const own = ownDispatcher(store);
+    const { writer, chat } = readSettings();
+    const d = (opt.by ?? writer) === 'sohbet' ? deskDispatcher(own, repo, store, { family: chat }) : own;
+    const producer = d.pick(`produce_${risk}`);
+    const line = (label: string, w: { agentId: string; model: string; effort?: string; why: string }) =>
+      console.log(`  ${label.padEnd(16)} ${w.agentId} · ${w.model}${w.effort ? ' · ' + w.effort : ''} — ${w.why}`);
+    console.log(`plan: ${mode}, risk ${risk}, token cap ${TASK_TOKEN_CAP[risk] / 1000}k (calls at most ${mode === 'quick' ? MODE_BUDGET.quickFix : TASK_BUDGET[risk]})`);
+    const robot = opt.ui === '1' && existsSync(path.join(repo, PLAY_FILE));
+    if ((mode === 'feature' && (risk !== 'low' || robot)) || mode === 'debug') line(mode === 'debug' ? 'reproduction' : robot ? 'tests + robot' : 'acceptance tests', d.pick('acceptance_tests', { avoidFamily: producer.family }));
+    line('produce', producer);
+    const small = opt.size === 'S' && risk === 'low' && mode !== 'debug';
+    line(small ? 'review (S: only if not small)' : 'review', d.pick(`review_of_${producer.family}`, { avoidFamily: producer.family }));
+    if (risk !== 'low') {
+      const eye = secondEye(d, producer.family, d.pick(`review_of_${producer.family}`, { avoidFamily: producer.family }));
+      if (eye) line('second eye', eye);
+      else console.log('  second eye       none: no other model here for a second opinion');
+    }
+    if (opt.dry) {
+      console.log('dry run: no model called');
+      return;
+    }
+    const size = opt.size as 'S' | 'M' | 'L' | undefined;
+    const report = await runTask({ repo, base: opt.base ?? 'HEAD', mode, risk, size, request, ui: opt.ui === '1', dispatcher: d, store });
+    console.log(`\n${report.status}${report.branch ? ` — branch ${report.branch}` : ''}`);
+    for (const st of report.steps) console.log(`  ${st.ok ? '✓' : '✗'} ${st.step}: ${st.note.split('\n')[0]}`);
+    for (const a of report.asks) console.log(`  ? ${a}`);
+    if (report.status !== 'tamamlandi') process.exitCode = 1;
+    console.log(`report: ${report.reportFile}`);
+  } finally {
+    store.close();
+  }
+}
+
+async function cmdSkills(sub: string | undefined): Promise<void> {
+  const reg = loadRegistry();
+  if (sub === 'sync') {
+    const r = await syncSkills(SKILL_CACHE, reg);
+    console.log(`synced ${r.synced.length}, already current ${r.skipped.length}, failed ${r.failed.length}`);
+    for (const f of r.failed) console.log('  FAILED ' + f);
+    if (r.failed.length) process.exitCode = 1;
+    return;
+  }
+  for (const s of reg.skills) console.log(`${s.id.padEnd(20)} ${s.steps.join(',').padEnd(12)} ${readCached(SKILL_CACHE, s.id) ? 'ready' : 'not synced'}`);
+}
+
+// proofmill review [--role factory_self_review] [--base REF] [--paths a,b] [--pack TOKENS] [--dry] [--partial] [--out file] "request"
+// Account, model and effort come only from the owner's settings.
+async function cmdReview(args: string[]): Promise<void> {
+  const opt: Record<string, string> = {};
+  if (args.some((a) => ['--agent', '--model', '--effort'].includes(a))) {
+    throw new Error('account/model/effort are set in `proofmill setup`, not by flags');
+  }
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--dry' || args[i] === '--partial') opt[args[i].slice(2)] = '1';
+    else if (args[i].startsWith('--')) opt[known(args[i], ['role', 'base', 'paths', 'pack', 'out'])] = valueOf(args, ++i);
+    else words.push(args[i]);
+  }
+  const r = await runReview({
+    cwd: process.cwd(),
+    request: words.join(' ') || 'Review the current changes.',
+    role: opt.role,
+    diffBase: opt.base,
+    paths: opt.paths ? opt.paths.split(',') : undefined,
+    packTokens: opt.pack === undefined ? undefined : packTokens(opt.pack),
+    dryRun: 'dry' in opt,
+    allowPartial: 'partial' in opt,
+  });
+  const report = JSON.stringify(r, null, 2);
+  if (opt.out) writeFileSync(opt.out, report);
+  console.log(report);
+  if (!r.ok) process.exitCode = 1;
+}
+
+/** Flags with a value, the bare ones named in `bare`, and the remaining words. */
+function parse(args: string[], bare: string[] = []): { opt: Record<string, string>; words: string } {
+  const opt: Record<string, string> = {};
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const name = args[i].startsWith('--') ? args[i].slice(2) : undefined;
+    if (name === undefined) words.push(args[i]);
+    else if (bare.includes(name)) opt[name] = '1';
+    else if (args[i + 1] === undefined || args[i + 1].startsWith('--')) throw new TaskError(`--${name} needs a value`);
+    else opt[name] = args[++i];
+  }
+  return { opt, words: words.join(' ').trim() };
+}
+
+/** --go is what earlier versions needed; it changes nothing now. */
+const STEP_FLAGS = ['dry', 'go'];
+
+const readIf = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+
+/** Runs one of the steps around the code; --dry only shows which model would be asked. */
+async function step(repoArg: string | undefined, opt: Record<string, string>, fn: (c: StepContext) => Promise<StepResult>): Promise<void> {
+  const go = !('dry' in opt);
+  if (!repoArg) throw new TaskError('--repo <dir> is needed');
+  const repo = path.resolve(repoArg);
+  if (!existsSync(repo)) throw new TaskError(`${repo} does not exist`);
+  assertAllowedProject(repo);
+  const store = go ? Store.forProject(repo) : new Store(':memory:');
+  try {
+    const own = readSettings();
+    const ideaRoles = Object.keys(own.policy.roles).filter((r) => r.startsWith('idea_'));
+    const r = await fn({ repo, store, dispatcher: ownDispatcher(store), go, ideaRoles, chat: own.chat });
+    for (const p of r.planned) console.log(`  ${p.role.padEnd(12)} ${p.worker}: ~${Math.round(p.expectedInput / 1000)}k giriş${p.note ? ` (${p.note})` : ''}`);
+    for (const l of r.lines) console.log(`  ${l}`);
+    for (const f of r.files) console.log(`  yazıldı: ${f}`);
+    if (!go && r.planned.length) console.log('dry run: no model called');
+    if (go && !r.ok) process.exitCode = 1;
+  } finally {
+    store.close();
+  }
+}
+
+/** proofmill idea --repo DIR [--research FILE] [--mine FILE] [--dry] "idea": --mine is the chat's own idea, argued over with the rest. */
+async function cmdIdea(args: string[]): Promise<void> {
+  const { opt, words } = parse(args, STEP_FLAGS);
+  if (!words) throw new TaskError('usage: proofmill idea --repo <dir> [--research FILE] [--mine FILE] [--dry] "idea"');
+  await step(opt.repo, opt, (c) => ideaStep(c, words, opt.research ? readFileSync(opt.research, 'utf8') : '', opt.mine ? readFileSync(opt.mine, 'utf8') : ''));
+}
+
+/** proofmill research --repo DIR --kind fikir|plan|tasarim|hata [--dry] "question" */
+async function cmdResearch(args: string[]): Promise<void> {
+  const { opt, words } = parse(args, STEP_FLAGS);
+  if (!words || !['fikir', 'plan', 'tasarim', 'hata'].includes(opt.kind)) throw new TaskError('usage: proofmill research --repo <dir> --kind <fikir|plan|tasarim|hata> [--dry] "question"');
+  await step(opt.repo, opt, (c) => researchStep(c, opt.kind as ResearchKind, words));
+}
+
+/** proofmill plan-check --repo DIR [--plan FILE] [--answers FILE] [--dry]: --answers is the planner's reply to the gaps of the last check. */
+async function cmdPlanCheck(args: string[]): Promise<void> {
+  const { opt } = parse(args, STEP_FLAGS);
+  await step(opt.repo, opt, (c) => {
+    const plan = readIf(path.resolve(c.repo, opt.plan ?? 'docs/proofmill/plan.md'));
+    if (!plan?.trim()) throw new TaskError('no plan found; write docs/proofmill/plan.md or pass --plan FILE');
+    return planCheckStep(c, plan, { answers: opt.answers ? readFileSync(opt.answers, 'utf8') : undefined, agreement: readIf(path.join(c.repo, AGREEMENT)), design: readIf(path.join(c.repo, DESIGN_FILE)), repoMap: buildRepoMap({ cwd: c.repo, maxTokens: 3_000 }).text });
+  });
+}
+
+/** What the owner said yes to at the end of the questions, on one page. */
+const AGREEMENT = 'docs/proofmill/anlasma.md';
+
+/** proofmill done --repo DIR --task N "report": the chat hands its code back to the waiting task. */
+function cmdDone(args: string[]): void {
+  const { opt, words } = parse(args);
+  if (!opt.repo || !/^[1-9]\d{0,8}$/.test(opt.task ?? '') || !words) throw new TaskError('usage: proofmill done --repo <dir> --task N "what changed, what you ran, what is left"');
+  if (!handBack(path.resolve(opt.repo), Number(opt.task), words)) throw new TaskError(`task ${opt.task} is not waiting for the chat`);
+  console.log(`task ${opt.task}: handed back, the checks run now`);
+}
+
+/** proofmill look --repo DIR [--shots DIR] [--producer gpt|gemini|claude] [--dry] */
+async function cmdLook(args: string[]): Promise<void> {
+  const { opt } = parse(args, STEP_FLAGS);
+  if (opt.producer && !['gpt', 'gemini', 'claude'].includes(opt.producer)) throw new TaskError('--producer must be gpt, gemini or claude');
+  await step(opt.repo, opt, (c) => {
+    const dir = path.resolve(c.repo, opt.shots ?? PLAY_DIR);
+    const shots = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f)) : [];
+    if (!shots.length) throw new TaskError(`no screenshots in ${dir}; run proofmill play first`);
+    return lookStep(c, shots, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(c.repo, DESIGN_FILE)), producerFamily: opt.producer ?? (readSettings().writer === 'sohbet' ? c.chat : c.dispatcher.pick('produce_medium').family) });
+  });
+}
+
+/** proofmill setup [--save] ["test=gemini kota=gpt:bol ..."]: one screen; --save skips the question. */
+async function cmdSetup(args: string[]): Promise<number> {
+  const { opt, words } = parse(args, ['save']);
+  return runSetup({ save: 'save' in opt, words });
+}
+
+/**
+ * proofmill ekip --repo DIR [--parts FILE] [--base REF] [--only a,b] [--parallel N] [--dry]: the parts
+ * of a plan at the same time, one worker each, joined on one branch as they pass.
+ */
+async function cmdTeam(args: string[]): Promise<void> {
+  const { opt } = parse(args, STEP_FLAGS);
+  if (!opt.repo) throw new TaskError('usage: proofmill ekip --repo <dir> [--parts docs/proofmill/parcalar.json] [--base REF] [--only a,b] [--parallel N] [--dry]');
+  if (opt.parallel !== undefined && !/^[1-5]$/.test(opt.parallel)) throw new TaskError('--parallel must be 1 to 5');
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const text = readIf(path.resolve(repo, opt.parts ?? 'docs/proofmill/parcalar.json'));
+  if (!text) throw new TaskError('no parts found; write docs/proofmill/parcalar.json: [{"id":"giris","request":"...","risk":"low","ui":true,"after":[]}]');
+  const parts = readParts(text);
+  const parallel = Number(opt.parallel ?? readSettings().parallel);
+  const store = Store.forProject(repo);
+  try {
+    const dispatcher = ownDispatcher(store);
+    if ('dry' in opt) {
+      for (const p of parts) {
+        const w = dispatcher.pick(`produce_${p.risk ?? 'medium'}`);
+        console.log(`  ${p.id.padEnd(16)} ${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}${p.after?.length ? ` · önce: ${p.after.join(', ')}` : ''}`);
+      }
+      console.log(`aynı anda en çok ${parallel} işçi\ndry run: no model called`);
+      return;
+    }
+    const r = await runTeam({ repo, base: opt.base ?? 'HEAD', parts, only: opt.only?.split(',').map((x) => x.trim()), parallel, dispatcher, store });
+    console.log(`\n${r.parts.filter((p) => p.ok).length}/${r.parts.length} parça birleşti${r.branch ? ` — branch ${r.branch}` : ''}\nreport: ${r.file}`);
+    if (!r.ok) process.exitCode = 1;
+  } finally {
+    store.close();
+  }
+}
+
+/** proofmill play --repo DIR [--no-bot]: the robot user. No model is called. */
+async function cmdPlay(args: string[]): Promise<void> {
+  const { opt } = parse(args, ['no-bot']);
+  if (!opt.repo) throw new TaskError('usage: proofmill play --repo <dir> [--no-bot]');
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  let r;
+  try {
+    r = await play(repo, { bot: !('no-bot' in opt) });
+  } catch (e) {
+    console.log(`✗ the robot could not play: ${(e as Error).message}`);
+    process.exitCode = 1;
+    return;
+  }
+  for (const p of r.problems) console.log(`✗ ${p}`);
+  for (const n of r.notes) console.log(`· ${n}`);
+  console.log(r.ok ? `robot user: no problem found, ${r.shots.length} picture(s) in ${PLAY_DIR}` : `robot user: ${r.problems.length} problem(s), pictures in ${PLAY_DIR}`);
+  if (!r.ok) process.exitCode = 1;
+}
+
+/** proofmill doctor: can each account start and write a file? No model is called. */
+/** --izin: Windows may show its administrator window for the codex sandbox. */
+async function cmdDoctor(mayAsk: boolean): Promise<void> {
+  const own = hasSettings() ? readSettings() : undefined;
+  const found = (await detect({ tryAccounts: true, mayAsk })).filter((f) => !own || own.accounts.some((a) => a.id === f.id));
+  foundLines(found).forEach((l) => console.log(l));
+  // A model that left the list fails every call; better to hear it here.
+  const gone = new Set<string>();
+  for (const role of Object.values(own?.policy.roles ?? {})) for (const u of role.use) {
+    const accounts = u.agent.startsWith('pool:') ? own!.policy.pools[u.agent.slice(5)].accounts : [u.agent];
+    for (const f of found) if (accounts.includes(f.id) && f.signedIn && !f.models.includes(u.model)) gone.add(`${f.id}: ${u.model}`);
+  }
+  if (gone.size) console.log(`artık listede olmayan model: ${[...gone].join(', ')}; yeniden kur: node setup.mjs`);
+  if (!own) console.log('kurulum yapılmamış: node setup.mjs');
+  const tried = found.filter((f) => f.works);
+  if (gone.size || found.some((f) => !f.signedIn) || (tried.length && !tried.some((f) => f.works!.ok))) process.exitCode = 1;
+}
+
+/** proofmill new DIR --title "Name": a small web project with tests, a build and the robot user ready. */
+function cmdNew(args: string[]): void {
+  const { opt, words } = parse(args);
+  if (!words || !opt.title) throw new TaskError('usage: proofmill new <dir> --title "App name"   (phone app: npx create-expo-app@latest)');
+  const dir = path.resolve(words);
+  if (existsSync(dir) && readdirSync(dir).length) throw new TaskError(`${dir} is not empty`);
+  assertAllowedProject(path.dirname(dir));
+  const name = path.basename(dir).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
+  const title = opt.title.replace(/[<>&"]/g, '');
+  cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'web'), dir, { recursive: true });
+  renameSync(path.join(dir, '_gitignore'), path.join(dir, '.gitignore'));
+  for (const f of ['package.json', 'index.html', 'docs/proofmill/plan.md', 'docs/proofmill/anlasma.md']) {
+    const file = path.join(dir, f);
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('{{name}}', name).replaceAll('{{title}}', title));
+  }
+  for (const a of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'Start from the proofmill web template']]) {
+    const r = spawnSync('git', a, { cwd: dir, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) throw new TaskError(`git ${a[0]} failed: ${r.stderr.trim()}`);
+  }
+  console.log(`created ${dir}\nnext: npm install there and commit package-lock.json, then proofmill gates --repo "${dir}" --check`);
+}
+
+const [cmd, ...rest] = process.argv.slice(2);
+try {
+switch (cmd) {
+  case 'setup': process.exitCode = await cmdSetup(rest); break;
+  case 'ekip': await cmdTeam(rest); break;
+  case 'skills': await cmdSkills(rest[0]); break;
+  case 'review': await cmdReview(rest); break;
+  case 'run': await cmdRun(rest); break;
+  case 'status': cmdStatus(); break;
+  case 'doctor': await cmdDoctor(rest.includes('--izin')); break;
+  case 'new': cmdNew(rest); break;
+  case 'idea': await cmdIdea(rest); break;
+  case 'research': await cmdResearch(rest); break;
+  case 'plan-check': await cmdPlanCheck(rest); break;
+  case 'done': cmdDone(rest); break;
+  case 'play': await cmdPlay(rest); break;
+  case 'look': await cmdLook(rest); break;
+  case 'gates': cmdGates(rest); break;
+  case 'tasks': cmdTasks(rest); break;
+  default:
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | ekip --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    process.exitCode = cmd ? 1 : 0;
+}
+} catch (e) {
+  // Refusals (blocked project, bad input) are messages for the owner, not stack traces.
+  if (e instanceof TaskError || e instanceof PolicyError || e instanceof SettingsError) {
+    console.log(`refused: ${e.message}`);
+    process.exitCode = 2;
+  } else throw e;
+}

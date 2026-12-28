@@ -1,0 +1,217 @@
+// Tests before code. Feature (medium+): acceptance tests from another family, visible ones in the
+// tree (must newly fail), hidden ones stored outside the repository. Debug: a reproduction test
+// plus a root cause (must newly fail). Then every test in the tree is locked.
+
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { buildPack } from '../../context/pack.ts';
+import { compareToBaseline } from '../../gates/baseline.ts';
+import { runGate } from '../../gates/gates.ts';
+import { addFlows, FLOWS, type NewFlow } from '../../play/flows.ts';
+import { loadPlay, PLAY_FILE } from '../../play/play.ts';
+import { assemblePrompt } from '../../prompt/assemble.ts';
+import { loadHidden, saveHidden } from '../../tests/hidden.ts';
+import { createLock } from '../../tests/lock.ts';
+import { testRel, writeConfined } from '../../worktree/confined.ts';
+import * as P from '../prompts.ts';
+import { weakerThan } from '../../tests/hidden.ts';
+import { secondEye, type Worker } from '../dispatch.ts';
+import type { StageResult, TaskRun } from '../task-run.ts';
+import { TaskError } from '../task-types.ts';
+
+/** The plan names the texts on the screen; the robot flows must use the same ones. */
+const PLAN_FILE = 'docs/proofmill/plan.md';
+const PLAN_MAX_CHARS = 12_000;
+
+/** Type errors that only say "the module or name the request asks for is not there yet". */
+const NOT_YET = /^TS(2307|2305|2614|2724|2304|7016|2459|2460)$/;
+const TSC_ERROR = /^(.+?)[(:](\d+)[,:](\d+)\)?\s*[:-]\s*error (TS\d+): /;
+
+/**
+ * The new tests must type-check before they are locked: a locked test with an invented field can
+ * never pass (2026-12-28). Lines about things that do not exist yet are expected; anything else
+ * goes back to the writer once. What remains after that is not a dead end: the producer may still
+ * dispute the test (produce.ts). Returns the unexpected errors.
+ */
+function typeErrors(t: TaskRun): string[] {
+  const out: string[] = [];
+  for (const g of t.gates) {
+    if (g.kind !== 'typecheck' || !t.baseRuns.get(g.name)?.ok) continue;
+    const r = runGate(t.dir, g);
+    if (r.ok) continue;
+    for (const line of (r.output ?? '').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)) {
+      const m = TSC_ERROR.exec(line);
+      if (m && !NOT_YET.test(m[4]) && t.acceptance.some((f) => m[1].replace(/\\/g, '/').endsWith(f))) out.push(line.trim().slice(0, 400));
+    }
+  }
+  return out;
+}
+
+async function checkTestTypes(t: TaskRun, writer: Worker): Promise<void> {
+  let errors = typeErrors(t);
+  if (!errors.length) return;
+  const tests = t.acceptance.map((f) => `## ${f}\n${t.readTest(f)}`).join('\n\n');
+  const prompt = assemblePrompt({ stepTemplate: P.TEST_FIX, context: [P.section('request', t.o.request), P.section('tests', tests), P.section('type_errors', errors.join('\n')), P.section('repo_map', t.map())].join('\n\n') });
+  const { r } = await t.schemaCall('acceptance_tests', () => t.packetCall(prompt, P.TEST_FIX_SCHEMA), 'acceptance-types', 'produce', writer);
+  if (r.ok) {
+    for (const f of (r.result.output as { files: { path: string; content: string }[] }).files) {
+      const rel = testRel(f.path);
+      if (!t.acceptance.includes(rel)) continue;
+      const weaker = weakerThan(t.readTest(rel), f.content);
+      if (weaker) t.log('acceptance-types', false, `the corrected ${rel} is not used: it ${weaker}`);
+      else writeFileSync(path.join(t.dir, rel), f.content);
+    }
+    errors = typeErrors(t);
+  }
+  t.log('acceptance-types', !errors.length, errors.length ? `the new tests still do not type-check: ${errors[0]}` : 'the new tests type-check after one correction');
+}
+
+interface Written {
+  visible: { path: string; content: string }[];
+  hidden: { path: string; content: string }[];
+  flows?: NewFlow[];
+}
+
+/**
+ * "What did you forget?": a second model reads the new tests before they are locked, and their writer
+ * accepts or rejects each point once. `out` gets the accepted changes. Nothing here can stop the task.
+ */
+async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: string, robot: boolean): Promise<void> {
+  if (!t.mayArgue('tests-critic')) return;
+  const critic = secondEye(t.dispatcher, t.producer.family, writer);
+  if (!critic || !t.mayCheck(critic)) return t.log('tests-critic', true, 'no second model here to ask what the tests forgot');
+  const show = (kind: 'visible' | 'hidden') => out[kind].map((f) => `## ${kind}: ${f.path}\n${f.content}`);
+  const tests = [...show('visible'), ...show('hidden'), ...(out.flows?.length ? [`## robot flows\n${JSON.stringify(out.flows)}`] : [])].join('\n\n');
+  const context = [P.section('request', t.o.request), plan, P.section('test_runner', t.runner), P.section('tests', tests), P.section('repo_map', t.map())].filter(Boolean);
+  const ask = assemblePrompt({ stepTemplate: P.TEST_CRITIC, context: context.join('\n\n') });
+  const { r } = await t.schemaCall('second_eye', () => t.packetCall(ask, P.TEST_CRITIC_SCHEMA), 'tests-critic', 'verify', critic, true);
+  if (!r.ok) return;
+  const { points } = r.result.output as { points: { kind: string; where: string; problem: string; from: string }[] };
+  if (!points.length) return t.log('tests-critic', true, `nothing missing or wrong (${critic.agentId})`);
+  const list = points.map((p, i) => `${i + 1}. [${p.kind}] ${p.where}: ${p.problem} (from: ${p.from})`).join('\n');
+  const reply = assemblePrompt({ stepTemplate: P.TEST_ANSWER, context: [...context, P.section('points', list)].join('\n\n') });
+  const { r: a } = await t.schemaCall('acceptance_tests', () => t.packetCall(reply, P.testAnswerSchema(robot)), 'tests-answer', 'produce', writer, true);
+  if (!a.ok) return t.log('tests-critic', false, `${points.length} point(s) stay unanswered; the tests go on as first written`);
+  const answer = a.result.output as Written & { answers: { accepted: boolean; why: string }[] };
+  for (const kind of ['visible', 'hidden'] as const) {
+    for (const f of answer[kind]) {
+      let rel: string;
+      try {
+        rel = testRel(f.path);
+      } catch (e) {
+        t.log('tests-answer', false, `not used: ${(e as Error).message}`);
+        continue;
+      }
+      // A known file stays on its side: a hidden test never becomes visible.
+      const old = [...out.visible, ...out.hidden].find((x) => testRel(x.path) === rel);
+      const weaker = old && weakerThan(old.content, f.content);
+      if (weaker) t.log('tests-answer', false, `the new ${rel} is not used: it ${weaker}`);
+      else if (old) old.content = f.content;
+      else out[kind].push(f);
+    }
+  }
+  if (robot && answer.flows?.length) out.flows = [...(out.flows ?? []), ...answer.flows.filter((f) => !out.flows?.some((x) => x.name === f.name))];
+  const no = answer.answers.filter((x) => !x.accepted);
+  t.log('tests-critic', true, `${points.length} point(s) by ${critic.agentId}, ${answer.answers.length - no.length} accepted by the writer${no.length ? `; rejected: ${no.map((x) => x.why.split('\n')[0]).join(' | ').slice(0, 400)}` : ''}`);
+}
+
+/** Adds the writer's robot flows and plays them: true when they fail on the app as it is now. */
+function addNewFlows(t: TaskRun, flows: NewFlow[]): boolean {
+  const { added, error } = addFlows(t.dir, flows);
+  if (!added.length) {
+    if (error || flows.length || t.o.ui) t.log('flows', false, error ? `the robot flows could not be used: ${error}` : 'no new robot flow was written');
+    return false;
+  }
+  const gate = t.gates.find((g) => g.kind === 'play');
+  const run = gate && t.baseRuns.get(gate.name)?.ok ? runGate(t.dir, gate) : undefined;
+  // A robot that could not start proves nothing about the app.
+  const red = !!run && !run.ok && run.valid && !/the robot could not play/.test(run.output ?? run.text);
+  t.log('flows', red, `${added.length} robot flow(s): ${added.join(', ')}${red ? '; they fail on the current app' : '; they do not newly fail on the current app, so they prove nothing about this change'}`);
+  return red;
+}
+
+export async function testsFirst(t: TaskRun): Promise<StageResult> {
+  const { o, dir, store, taskId } = t;
+  const robot = existsSync(path.join(dir, PLAY_FILE));
+  const needTests = t.risk !== 'low';
+  if (o.mode === 'feature' && (needTests || (o.ui && robot))) {
+    const planFile = path.join(dir, PLAN_FILE);
+    const plan = existsSync(planFile) ? P.section('plan', readFileSync(planFile, 'utf8').slice(0, PLAN_MAX_CHARS)) : '';
+    const prompt = assemblePrompt({
+      stepTemplate: [P.ACCEPTANCE, robot ? FLOWS : '', needTests ? '' : P.FLOWS_ONLY].filter(Boolean).join('\n\n'),
+      context: [
+        P.section('request', o.request), P.section('test_runner', t.runner), P.section('existing_tests', t.trackedTests().slice(0, 30).join('\n')),
+        robot ? plan : '',
+        robot ? P.section('existing_flows', JSON.stringify(loadPlay(dir).flows)) : '',
+        P.section('repo_map', t.map()),
+      ].filter(Boolean).join('\n\n'),
+    });
+    const { r, w } = await t.schemaCall('acceptance_tests', () => t.packetCall(prompt, P.acceptanceSchema(robot)), 'acceptance', 'produce');
+    t.testFamily = w.family;
+    if (!r.ok) return 'basarisiz';
+    const out = r.result.output as Written;
+    if (needTests && (!out.visible.length || !out.hidden.length)) {
+      t.ask('the acceptance writer did not return both visible and hidden tests');
+      t.log('acceptance', false, `visible ${out.visible.length}, hidden ${out.hidden.length}: both are required at ${t.risk} risk`);
+      return 'beklemede';
+    }
+    if (needTests) await argueOverTests(t, w, out, plan, robot);
+    for (const f of out.visible) t.acceptance.push(writeConfined(dir, f.path, f.content));
+    const hiddenFiles = Object.fromEntries(out.hidden.map((f) => [testRel(f.path), f.content]));
+    const clash = Object.keys(hiddenFiles).filter((h) => t.acceptance.includes(h) || existsSync(path.join(dir, h)));
+    if (clash.length) throw new TaskError(`hidden test paths clash with files in the tree: ${clash.join(', ')}`);
+    saveHidden(o.repo, taskId, hiddenFiles);
+    await checkTestTypes(t, w);
+    const flowsRed = robot && addNewFlows(t, out.flows ?? []);
+    if (!out.visible.length) {
+      if (!flowsRed) {
+        t.ask('the robot flows for this screen change do not fail on the current app, so they cannot show the change works; check them');
+        return 'beklemede';
+      }
+    } else {
+      // Red means the new tests themselves fail: a failure that was already there proves nothing.
+      const red = runGate(dir, t.testGate, { store, taskId });
+      const v = compareToBaseline(t.baseline, red);
+      if (!red.valid || !v.newFailures.length) {
+        t.ask('the acceptance tests do not newly fail on the current code, so they cannot show the change works; check them');
+        t.log('acceptance', false, red.valid ? 'no new failing test before any change' : `run not usable: ${red.reason}`);
+        return 'beklemede';
+      }
+      t.minExecuted = red.tests?.executed ?? 0;
+      t.log('acceptance', true, `${t.acceptance.length} visible (newly failing: ${v.newFailures.length}), ${Object.keys(hiddenFiles).length} hidden stored outside the repo`);
+    }
+  }
+  if (o.mode === 'debug') {
+    const pack = buildPack({ cwd: dir, request: o.request, maxTokens: 12_000 });
+    const prompt = assemblePrompt({ stepTemplate: P.REPRO, context: [pack.text, P.section('test_runner', t.runner), P.section('repo_map', t.map())].join('\n\n') });
+    const { r, w } = await t.schemaCall('acceptance_tests', () => ({ prompt, cwd: dir, mode: 'read', maxToolCalls: 25, schema: P.REPRO_SCHEMA, timeoutMs: t.timeoutMs }), 'repro', 'produce');
+    t.testFamily = w.family;
+    if (!r.ok) return 'basarisiz';
+    const out = r.result.output as { test: { path: string; content: string }; root_cause: string; evidence: string };
+    if (out.root_cause.trim().length < 10) {
+      t.log('repro', false, 'no root cause given; the fix step does not open without one');
+      return 'beklemede';
+    }
+    const rel = writeConfined(dir, out.test.path, out.test.content);
+    const red = runGate(dir, t.testGate, { store, taskId });
+    const v = compareToBaseline(t.baseline, red);
+    if (!red.valid || !v.newFailures.length) {
+      t.ask('the reproduction test does not newly fail on the current code; the bug is not reproduced');
+      t.log('repro', false, red.valid ? 'reproduction test does not fail' : `run not usable: ${red.reason}`);
+      return 'beklemede';
+    }
+    t.acceptance.push(rel);
+    t.minExecuted = red.tests?.executed ?? 0;
+    t.reproNames = v.newFailures;
+    t.rootCause = `${out.root_cause}\nEvidence: ${out.evidence}`;
+    t.log('repro', true, `${rel} fails (${v.newFailures.join(', ')}); root cause recorded`);
+  }
+  t.testsCommit = t.commit('proofmill: acceptance tests');
+  t.head = t.testsCommit;
+  // Every test already in the tree is locked, not only the new ones: weakening an existing test
+  // is as good as deleting it. The producer may add tests, never change these.
+  t.lock = createLock(dir, [...new Set([...t.acceptance, ...t.trackedTests()])]);
+  t.hidden = loadHidden(o.repo, taskId);
+  t.testSources = [...t.acceptance.map((f) => t.readTest(f)), ...Object.values(t.hidden)];
+  return undefined;
+}

@@ -1,0 +1,14 @@
+{
+  "_note": "Engine-side helper binaries. Downloaded from the official GitHub release, archive sha256 checked against the release digest, then the exe hash pinned here. Binaries live in tools/bin (gitignored).",
+  "tools": {
+    "ast-grep": {
+      "version": "0.51.4",
+      "repo": "ast-grep/ast-grep",
+      "asset": "app-x86_64-pc-windows-msvc.zip",
+      "assetSha256": "815abb95d923b4468dc5cae419b8e5af337de2622711cff51545539294114295",
+      "exe": "ast-grep.exe",
+      "exeSha256": "1c77cb560e75d738160303c9c6fbc66332cc763d8b2e789428edecb2237fc44e",
+      "license": "MIT"
+    }
+  }
+}
