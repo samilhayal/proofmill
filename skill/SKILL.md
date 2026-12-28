@@ -55,13 +55,15 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
    `npx expo install jest-expo jest @types/jest "--" --dev`, betik düz `"test": "jest"`; robot onda yalnız web sürümünü dener.
    Var olan projede ilk kez: `gates --repo D --check`, sonra `--save`. Test kapısı yoksa iş başlamaz.
 2. **Plan.** `docs/proofmill/plan.md`: her parça kullanıcının yapabildiği bir şey; ekrandaki yazılar, sınırlar, formüller ve yanlış
-   girdinin sonucu yazılı ("11110,5 → 11111"). Tasarım kuralları `docs/proofmill/tasarim.md` (`research --kind tasarim`).
+   girdinin sonucu yazılı ("11110,5 → 11111"). Her kural numaralı ve tek başına denenebilir: `- K1: boş başlık kabul edilmez`;
+   denenemeyeni `- K7 (denenemez): …` yaz. Ortak adlar, veri biçimleri ve kararlar kısa tutulup `docs/proofmill/kararlar.md` dosyasına;
+   motor onu her işçiye verir. Planı ve kararları commit et: görev onları başlangıç commit'inden okur. Tasarım kuralları `docs/proofmill/tasarim.md` (`research --kind tasarim`).
    Sonra `plan-check --repo D`: sohbeti görmemiş iki model planı birbirinden habersiz anlaşmayla karşılaştırır. Her açığa ya
    planı düzelterek ya da neden yanlış olduğunu bir dosyaya yazarak cevap ver, sonra bir kez daha: `plan-check --repo D --answers F`.
    Hâlâ açık kalan anlaşmazlıktır: şık olarak kullanıcıya götür. HAZIR çıkmadan kod yok.
 3. **Parça.** Yeni paketi görevden önce sen kur ve commit et. Arka planda başlat:
    ```
-   run <quick|feature|debug> --repo D --risk <low|medium|high> [--size S] [--ui] "parçanın şartnamesi"
+   run <quick|feature|debug> --repo D --risk <low|medium|high> [--size S] [--rules K1,K2] [--ui] "parçanın şartnamesi"
    ```
    - Ekran işi: `feature --risk low --ui` (kabulü robot verir). Hesap ve kural: `feature --risk medium`, ekranı da varsa `--ui`.
      Auth, ödeme, veri silme, migration: `high`. Hata: `debug`. Çok küçük: `quick --risk low --size S`.
@@ -69,7 +71,12 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
      klasörde çalış, sonra `done --repo D --task N "ne değişti, ne koştun, ne kaldı"`. Hata dönerse aynı masaya düşer.
    - Orta ve yüksek riskte modeller kendiliğinden tartışır: ikinci model testleri yazana "neyi unuttun?" der, kodu iki model
      ayrı denetler, birinin gösteremediği bulguyu öteki çürütmeye çalışır. Oy yoktur, çalışan test karar verir. Küçük işte kapalıdır.
-   - Testler kilitlidir. Yanlış test bulursan değiştirme, raporunda itiraz et; yazan aile bir kez karar verir.
+   - `--rules` parçanın karşılayacağı kurallardır (ekipte `"rules":["K1"]`): numarasını taşıyan geçen bir deneme yoksa iş bitmiş sayılmaz.
+   - Aynı hata iki kez dönerse başka bir model kodun mu planın mı yanlış olduğunu söyler. "Plana dönüyor" (ekipte `plana-dondu`)
+     çıkarsa: planı önerilen cümleyle düzelt, `plan-check` ile denetlet, commit et, parçayı yeniden başlat. Bunu parça başına bir kez
+     kendin yap; ikinci kez dönerse ya da karar kullanıcınınsa (zevk, para, kapsam) şık olarak kullanıcıya götür.
+   - Rapordaki "Yazanın verdiği kararlar"dan uygun olanı `kararlar.md` dosyasına ekle; ekipte sonraki parçalar bunları zaten görür.
+   - Testler kilitlidir; plan ve kararlar da. Yanlış test bulursan değiştirme, raporunda itiraz et; yazan aile bir kez karar verir.
    - Kodu kimin yazacağı kurulumdan gelir; tek iş için `--by sohbet` ya da `--by isci` yaz.
 4. **Sıra ve ekip.** Parçaları sırayla yaptır: tutarlılık hızdan önemlidir. Temeli (veri biçimi, tasarım, ana ekranlar) tek model
    yazar. Aynı anda yazdırmak istisnadır: yalnız dosyası, verisi ve ekranı gerçekten ayrı iki parça için, `--parallel 2` ile.
@@ -84,7 +91,7 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
 5. **Sonuç.** Yalnız raporu oku (`report:` satırı). `tamamlandi`: dalı uygulamanın kendi dalına birleştir; başka bir projede önce sor. `beklemede`: önce sen çöz;
    kullanıcıya yalnız zevk, para, kapsam ya da yasal karar kalırsa sor. `dogrulanmadi`: dala güvenme. `basarisiz`: ✗ satırının nedenine
    bak, belirsizse şartnameyi netleştir. Motorun kendi kusuruysa kullanıcıya söyle.
-6. **Bütün.** `play --repo D` akışları ve rastgele dokunmaları telefon ve masaüstü boyunda oynar. `look --repo D` görüntüleri
+6. **Bütün.** `kurallar --repo D`: planın her kuralının geçen bir denemesi var mı. `play --repo D` akışları ve rastgele dokunmaları telefon ve masaüstü boyunda oynar. `look --repo D` görüntüleri
    plan ve kurallarla karşılaştırır; en çok iki düzeltme turu. Oyunda maçı sonuna kadar oynayan bir bot testi iste.
 7. **Teslim.** Çalışan uygulama, ekran görüntüleri, denenenler, **denenmeyenler**, bilinen eksikler, harcanan token.
 
@@ -95,7 +102,9 @@ Veritabanı: cihazda SQLite en basitidir; Docker var sayma; sunucu gerekirse se�
 
 - "proofmill durum" ya da "fabrika durum": `status`. Hangi hesap ne kadar dolu, ne zaman sıfırlanıyor, bugün günlük sınırın ne kadarı gitti, süren iş. `doctor`
   hesapların girişini, modellerini ve komut çalıştırıp dosya yazabildiğini token harcamadan dener.
-- "proofmill işler" ya da "fabrika işler": `tasks --repo D`. "cut off?" yarıda kalmıştır; `--abandon N` kapatır, dal durur.
+- "proofmill işler" ya da "fabrika işler": `tasks --repo D`. "cut off" ya da "stopped by a limit" yarıda kalmıştır.
+- "devam et", "proofmill devam": `devam --repo D` son biten aşamadan, yarım dosyalarla sürdürür; biten aşamaların model çağrıları tekrarlanmaz.
+  Uzun bir iş kesildiyse yeniden başlatma, önce bunu dene. Arka planda başlat. `tasks --abandon N` kapatır, dal durur.
 
 ## Sınırlar
 

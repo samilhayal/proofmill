@@ -3,7 +3,7 @@
 // or undefined to go on.
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CALL_TIMEOUT_MS, TALK_UNTIL, TASK_TOKEN_CAP } from '../budget/budget.ts';
@@ -14,9 +14,13 @@ import { hygiene } from '../gates/hygiene.ts';
 import { runGate, type Gate, type GateResult } from '../gates/gates.ts';
 import { changedFiles, TEST_FILE } from '../review/scans.ts';
 import type { Risk, Store, TaskStatus } from '../store/db.ts';
-import { scanForBypass, verifyLock, type TestLock } from '../tests/lock.ts';
+import { redactSecrets } from '../security/redact.ts';
+import { createLock, scanForBypass, verifyLock, type TestLock } from '../tests/lock.ts';
 import { failureExcerpt } from '../tools/output.ts';
 import type { Worktree } from '../worktree/worktree.ts';
+import type { Proven, Stage } from './checkpoint.ts';
+import { NOT_HANDED_BACK } from './desk.ts';
+import { DECISIONS_FILE, PLAN_FILE, type PlanRule } from './rules.ts';
 import type { Dispatcher, Worker, WorkerCall } from './dispatch.ts';
 import type { JsonSchema } from '../agents/types.ts';
 import { highRiskFiles, riskOfChange, TaskError, type TaskOptions, type TaskReport } from './task-types.ts';
@@ -37,7 +41,7 @@ const FORMAT_FAILURE = /answer is not JSON|^schema:/;
 const DAILY_CAP = / daily (call|token) cap reached/;
 const limitReached = (r: { reason: string; result?: { rateLimited: boolean } }) => r.result?.rateLimited === true || DAILY_CAP.test(r.reason);
 
-const TAKEOVER = `Another worker started this and had to stop. Its unfinished changes are already in this
+export const TAKEOVER = `Another worker started this and had to stop. Its unfinished changes are already in this
 directory: look at them first, keep what is right and go on from there.`;
 
 export function makeGit(hooksDir: string) {
@@ -54,12 +58,13 @@ export function makeGit(hooksDir: string) {
 export type Git = ReturnType<typeof makeGit>;
 
 export class TaskRun {
-  readonly o: TaskOptions;
+  /** The request in here also holds the plan's rules once the task's copy is open. */
+  o: TaskOptions;
   readonly store: Store;
   readonly dispatcher: Dispatcher;
   readonly taskId: number;
   readonly runId: number;
-  readonly report: TaskReport;
+  report: TaskReport;
   readonly startRisk: Risk;
   risk: Risk;
   readonly timeoutMs: number;
@@ -93,6 +98,14 @@ export class TaskRun {
   testSources: string[] = [];
   /** Hints for the blind reviewer (embedded values, leaks, scan hits). */
   signals: string[] = [];
+  /** The plan's rules this task must meet. */
+  rules: PlanRule[] = [];
+  /** The project's shared words and decisions, as a prompt section. */
+  decisions = '';
+  /** Findings proven by a committed test and not fixed yet. */
+  proven: Proven[] = [];
+  /** Why the last model call could not happen, when that says nothing about the work. */
+  cutBy?: string;
 
   constructor(o: TaskOptions, ids: { taskId: number; runId: number }, risk: Risk) {
     this.o = o;
@@ -141,7 +154,15 @@ export class TaskRun {
       }
     }
     if (r.result?.sessionId) this.session = r.result.sessionId;
+    if (r.ok) this.noteDecisions(r.result.text);
     return r;
+  }
+
+  /** Lines "DECISION: ..." of a producer's report, for the parts that come later. */
+  noteDecisions(text: string): void {
+    const said = [...text.matchAll(/^\W*DECISION:\s*(.+)$/gm)].map((m) => redactSecrets(m[1]).text.replace(/[<>]/g, '').trim().slice(0, 200)).filter(Boolean);
+    const all = [...new Set([...(this.report.decisions ?? []), ...said])].slice(0, 5);
+    if (all.length) this.report.decisions = all;
   }
 
   /**
@@ -157,12 +178,16 @@ export class TaskRun {
       try {
         w = d.pick(`produce_${this.risk}`, { avoidFamily });
       } catch (e) {
+        this.cutBy = (e as Error).message;
         throw new TaskError(failed.length ? `no account can work: ${failed.join('; ')} (${(e as Error).message})` : (e as Error).message);
       }
       const p = d.check ? await d.check(w) : { ok: true, reason: '' };
       if (p.ok) return w;
       this.log('preflight', false, `${w.agentId}: ${p.reason}`);
-      if (failed.some((f) => f.startsWith(`${w.agentId}:`))) throw new TaskError(`no account can work: ${failed.join('; ')}`);
+      if (failed.some((f) => f.startsWith(`${w.agentId}:`))) {
+        this.cutBy = p.reason;
+        throw new TaskError(`no account can work: ${failed.join('; ')}`);
+      }
       failed.push(`${w.agentId}: ${p.reason}`);
     }
   }
@@ -208,6 +233,15 @@ export class TaskRun {
     return this.git(this.dir, ['ls-files']).out.split('\n').filter((f) => f && TEST_FILE.test(f));
   }
 
+  /** Set by runTask: records that a stage is done, so a cut run goes on after it. */
+  save: (stage: Stage) => void = () => {};
+
+  /** Every test in the tree, and the plan and decisions the work is measured by: the producer may not change them. */
+  lockTests(): TestLock {
+    const papers = [PLAN_FILE, DECISIONS_FILE].filter((f) => existsSync(path.join(this.dir, f)));
+    return createLock(this.dir, [...new Set([...this.acceptance, ...this.trackedTests(), ...papers])]);
+  }
+
   readTest(rel: string): string {
     return readFileSync(path.join(this.dir, rel), 'utf8');
   }
@@ -215,6 +249,7 @@ export class TaskRun {
   async call(w: Worker, c: WorkerCall, stepKey: string, kind: 'produce' | 'verify') {
     const r = await this.dispatcher.call(w, c, { runId: this.runId, taskId: this.taskId, stepKey, kind });
     if (!r.ok) this.log(stepKey, false, `${w.agentId}: ${r.reason}`);
+    this.cutBy = !r.ok && (limitReached(r) || r.result?.timedOut || r.reason === NOT_HANDED_BACK) ? r.reason : undefined;
     return r;
   }
 
@@ -339,7 +374,18 @@ export class TaskRun {
   /** Locked tests changed: the change is kept for the owner, the task waits. */
   onTamper(step: string, c: Checked): StageResult {
     this.log(step, false, `test lock broken: ${c.tampered.join(', ')}`);
-    this.ask(`the producer changed locked tests or test settings: ${c.tampered.join(', ')}; the change is kept on the branch for you to judge`);
+    this.ask(`the producer changed locked tests, test settings or the plan: ${c.tampered.join(', ')}; the change is kept on the branch for you to judge`);
     return 'beklemede';
+  }
+}
+
+/** Moves a branch only from where it was last seen, and never under somebody's checkout. False: it was left alone. */
+export function publishBranch(git: ReturnType<typeof makeGit>, repo: string, branch: string, commit: string, seen: string): boolean {
+  if (git(repo, ['worktree', 'list', '--porcelain']).out.split(/\r?\n/).includes(`branch refs/heads/${branch}`)) return false;
+  try {
+    git(repo, ['update-ref', `refs/heads/${branch}`, commit, seen || '0'.repeat(commit.length)]);
+    return true;
+  } catch {
+    return false;
   }
 }

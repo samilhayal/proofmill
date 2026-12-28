@@ -11,16 +11,14 @@ import { addFlows, FLOWS, type NewFlow } from '../../play/flows.ts';
 import { loadPlay, PLAY_FILE } from '../../play/play.ts';
 import { assemblePrompt } from '../../prompt/assemble.ts';
 import { loadHidden, saveHidden } from '../../tests/hidden.ts';
-import { createLock } from '../../tests/lock.ts';
 import { testRel, writeConfined } from '../../worktree/confined.ts';
 import * as P from '../prompts.ts';
 import { weakerThan } from '../../tests/hidden.ts';
 import { secondEye, type Worker } from '../dispatch.ts';
+import { flowNames, PLAN_FILE, rulesWithoutTest, titlesIn } from '../rules.ts';
 import type { StageResult, TaskRun } from '../task-run.ts';
 import { TaskError } from '../task-types.ts';
 
-/** The plan names the texts on the screen; the robot flows must use the same ones. */
-const PLAN_FILE = 'docs/proofmill/plan.md';
 const PLAN_MAX_CHARS = 12_000;
 
 /** Type errors that only say "the module or name the request asks for is not there yet". */
@@ -66,6 +64,8 @@ async function checkTestTypes(t: TaskRun, writer: Worker): Promise<void> {
   t.log('acceptance-types', !errors.length, errors.length ? `the new tests still do not type-check: ${errors[0]}` : 'the new tests type-check after one correction');
 }
 
+interface Point { kind: string; where: string; problem: string; from: string }
+
 interface Written {
   visible: { path: string; content: string }[];
   hidden: { path: string; content: string }[];
@@ -74,27 +74,37 @@ interface Written {
 
 /**
  * "What did you forget?": a second model reads the new tests before they are locked, and their writer
- * accepts or rejects each point once. `out` gets the accepted changes. Nothing here can stop the task.
+ * accepts or rejects each point once. `out` gets the accepted changes. Rules of the plan that no test
+ * carries are points too, raised by the engine itself. Nothing here can stop the task.
  */
-async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: string, robot: boolean): Promise<void> {
-  if (!t.mayArgue('tests-critic')) return;
-  const critic = secondEye(t.dispatcher, t.producer.family, writer);
-  if (!critic || !t.mayCheck(critic)) return t.log('tests-critic', true, 'no second model here to ask what the tests forgot');
+async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: string, robot: boolean, needTests: boolean): Promise<void> {
+  const names = [...out.visible.flatMap((f) => titlesIn(f.content)), ...(out.flows ?? []).map((f) => f.name)];
+  const bare: Point[] = rulesWithoutTest(t.rules, names).map((r) => ({ kind: 'missing', where: r.id, problem: `no visible test${robot ? ' or robot flow' : ''} carries ${r.id} in its name: ${r.text}`, from: `rule ${r.id} of the plan` }));
   const show = (kind: 'visible' | 'hidden') => out[kind].map((f) => `## ${kind}: ${f.path}\n${f.content}`);
   const tests = [...show('visible'), ...show('hidden'), ...(out.flows?.length ? [`## robot flows\n${JSON.stringify(out.flows)}`] : [])].join('\n\n');
-  const context = [P.section('request', t.o.request), plan, P.section('test_runner', t.runner), P.section('tests', tests), P.section('repo_map', t.map())].filter(Boolean);
-  const ask = assemblePrompt({ stepTemplate: P.TEST_CRITIC, context: context.join('\n\n') });
-  const { r } = await t.schemaCall('second_eye', () => t.packetCall(ask, P.TEST_CRITIC_SCHEMA), 'tests-critic', 'verify', critic, true);
-  if (!r.ok) return;
-  const { points } = r.result.output as { points: { kind: string; where: string; problem: string; from: string }[] };
-  if (!points.length) return t.log('tests-critic', true, `nothing missing or wrong (${critic.agentId})`);
+  const context = [P.section('request', t.o.request), plan, t.decisions, P.section('test_runner', t.runner), P.section('tests', tests), P.section('repo_map', t.map())].filter(Boolean);
+  const argue = needTests && t.mayArgue('tests-critic');
+  const critic = argue ? secondEye(t.dispatcher, t.producer.family, writer) : undefined;
+  let seen: Point[] = [];
+  let by = 'the engine';
+  if (critic && t.mayCheck(critic)) {
+    const ask = assemblePrompt({ stepTemplate: P.TEST_CRITIC, context: context.join('\n\n') });
+    const { r } = await t.schemaCall('second_eye', () => t.packetCall(ask, P.TEST_CRITIC_SCHEMA), 'tests-critic', 'verify', critic, true);
+    if (r.ok) {
+      seen = (r.result.output as { points: Point[] }).points;
+      by = critic.agentId;
+      if (!seen.length) t.log('tests-critic', true, `nothing missing or wrong (${critic.agentId})`);
+    }
+  } else if (argue) t.log('tests-critic', true, 'no second model here to ask what the tests forgot');
+  const points = [...bare, ...seen];
+  if (!points.length) return;
   const list = points.map((p, i) => `${i + 1}. [${p.kind}] ${p.where}: ${p.problem} (from: ${p.from})`).join('\n');
   const reply = assemblePrompt({ stepTemplate: P.TEST_ANSWER, context: [...context, P.section('points', list)].join('\n\n') });
   const { r: a } = await t.schemaCall('acceptance_tests', () => t.packetCall(reply, P.testAnswerSchema(robot)), 'tests-answer', 'produce', writer, true);
   if (!a.ok) return t.log('tests-critic', false, `${points.length} point(s) stay unanswered; the tests go on as first written`);
   const answer = a.result.output as Written & { answers: { accepted: boolean; why: string }[] };
   for (const kind of ['visible', 'hidden'] as const) {
-    for (const f of answer[kind]) {
+    for (const f of needTests ? answer[kind] : []) {
       let rel: string;
       try {
         rel = testRel(f.path);
@@ -112,7 +122,7 @@ async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: st
   }
   if (robot && answer.flows?.length) out.flows = [...(out.flows ?? []), ...answer.flows.filter((f) => !out.flows?.some((x) => x.name === f.name))];
   const no = answer.answers.filter((x) => !x.accepted);
-  t.log('tests-critic', true, `${points.length} point(s) by ${critic.agentId}, ${answer.answers.length - no.length} accepted by the writer${no.length ? `; rejected: ${no.map((x) => x.why.split('\n')[0]).join(' | ').slice(0, 400)}` : ''}`);
+  t.log('tests-critic', true, `${points.length} point(s) by ${by}${bare.length && seen.length ? ' and the engine' : ''}, ${answer.answers.length - no.length} accepted by the writer${no.length ? `; rejected: ${no.map((x) => x.why.split('\n')[0]).join(' | ').slice(0, 400)}` : ''}`);
 }
 
 /** Adds the writer's robot flows and plays them: true when they fail on the app as it is now. */
@@ -134,14 +144,17 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
   const { o, dir, store, taskId } = t;
   const robot = existsSync(path.join(dir, PLAY_FILE));
   const needTests = t.risk !== 'low';
-  if (o.mode === 'feature' && (needTests || (o.ui && robot))) {
+  const writes = o.mode === 'feature' && (needTests || (!!o.ui && robot));
+  if (t.rules.length && !writes) throw new TaskError(`rules of the plan (${t.rules.map((r) => r.id).join(', ')}) need tests written first: use feature with medium or high risk, or --ui in a project with robot flows`);
+  if (writes) {
     const planFile = path.join(dir, PLAN_FILE);
     const plan = existsSync(planFile) ? P.section('plan', readFileSync(planFile, 'utf8').slice(0, PLAN_MAX_CHARS)) : '';
     const prompt = assemblePrompt({
-      stepTemplate: [P.ACCEPTANCE, robot ? FLOWS : '', needTests ? '' : P.FLOWS_ONLY].filter(Boolean).join('\n\n'),
+      stepTemplate: [P.ACCEPTANCE, robot ? FLOWS : '', needTests ? '' : P.FLOWS_ONLY, t.rules.length ? P.RULE_TAGS : ''].filter(Boolean).join('\n\n'),
       context: [
         P.section('request', o.request), P.section('test_runner', t.runner), P.section('existing_tests', t.trackedTests().slice(0, 30).join('\n')),
         robot ? plan : '',
+        t.decisions,
         robot ? P.section('existing_flows', JSON.stringify(loadPlay(dir).flows)) : '',
         P.section('repo_map', t.map()),
       ].filter(Boolean).join('\n\n'),
@@ -155,7 +168,7 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
       t.log('acceptance', false, `visible ${out.visible.length}, hidden ${out.hidden.length}: both are required at ${t.risk} risk`);
       return 'beklemede';
     }
-    if (needTests) await argueOverTests(t, w, out, plan, robot);
+    await argueOverTests(t, w, out, plan, robot, needTests);
     for (const f of out.visible) t.acceptance.push(writeConfined(dir, f.path, f.content));
     const hiddenFiles = Object.fromEntries(out.hidden.map((f) => [testRel(f.path), f.content]));
     const clash = Object.keys(hiddenFiles).filter((h) => t.acceptance.includes(h) || existsSync(path.join(dir, h)));
@@ -163,6 +176,14 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
     saveHidden(o.repo, taskId, hiddenFiles);
     await checkTestTypes(t, w);
     const flowsRed = robot && addNewFlows(t, out.flows ?? []);
+    // Before any code is paid for: a rule nobody can check would only be "done" by word.
+    const bare = rulesWithoutTest(t.rules, [...t.trackedTests(), ...t.acceptance].flatMap((f) => titlesIn(t.readTest(f))).concat(flowNames(dir)));
+    if (bare.length) {
+      t.log('rules', false, `no test carries ${bare.map((r) => r.id).join(', ')}`);
+      t.ask(...bare.map((r) => `no test could be written for rule ${r.id} (${r.text}); make it testable in the plan, or mark it "${r.id} (denenemez): ..."`));
+      return 'beklemede';
+    }
+    if (t.rules.length) t.log('rules', true, `every rule of this task has a test: ${t.rules.map((r) => `${r.id}${r.untestable ? ' (cannot be tested)' : ''}`).join(', ')}`);
     if (!out.visible.length) {
       if (!flowsRed) {
         t.ask('the robot flows for this screen change do not fail on the current app, so they cannot show the change works; check them');
@@ -183,7 +204,7 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
   }
   if (o.mode === 'debug') {
     const pack = buildPack({ cwd: dir, request: o.request, maxTokens: 12_000 });
-    const prompt = assemblePrompt({ stepTemplate: P.REPRO, context: [pack.text, P.section('test_runner', t.runner), P.section('repo_map', t.map())].join('\n\n') });
+    const prompt = assemblePrompt({ stepTemplate: P.REPRO, context: [pack.text, t.decisions, P.section('test_runner', t.runner), P.section('repo_map', t.map())].filter(Boolean).join('\n\n') });
     const { r, w } = await t.schemaCall('acceptance_tests', () => ({ prompt, cwd: dir, mode: 'read', maxToolCalls: 25, schema: P.REPRO_SCHEMA, timeoutMs: t.timeoutMs }), 'repro', 'produce');
     t.testFamily = w.family;
     if (!r.ok) return 'basarisiz';
@@ -210,7 +231,7 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
   t.head = t.testsCommit;
   // Every test already in the tree is locked, not only the new ones: weakening an existing test
   // is as good as deleting it. The producer may add tests, never change these.
-  t.lock = createLock(dir, [...new Set([...t.acceptance, ...t.trackedTests()])]);
+  t.lock = t.lockTests();
   t.hidden = loadHidden(o.repo, taskId);
   t.testSources = [...t.acceptance.map((f) => t.readTest(f)), ...Object.values(t.hidden)];
   return undefined;

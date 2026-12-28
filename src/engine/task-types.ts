@@ -23,6 +23,16 @@ export interface TaskOptions {
   ui?: boolean;
   /** What other workers are building at the same time; only the producer reads it. */
   alongside?: string;
+  /** Decisions of parts that already joined; only the producer reads it. */
+  earlier?: string;
+  /** Numbers of the plan's rules this task must meet; each needs a test or robot flow that carries it. */
+  rules?: string[];
+  /** Who was asked to write the code; a continued run goes to the same one. */
+  by?: 'sohbet' | 'isci';
+  /** Told the task's number as soon as it exists. */
+  onTask?: (taskId: number) => void;
+  /** Told about a passed task before its saved state is dropped. */
+  onDone?: (report: TaskReport) => void;
   dispatcher: Dispatcher;
   store: Store;
   /** Override gate detection (tests). */
@@ -53,6 +63,12 @@ export interface TaskReport {
   /** The writer's own family checked the work: the only one on this machine. */
   oneFamily?: boolean;
   findings: { id: number; severity: string; status: string; claim: string }[];
+  /** Names and shapes the producer had to choose and other parts must follow. */
+  decisions?: string[];
+  /** The plan, not the code, has to change before this work can pass. */
+  replan?: { cause: 'request' | 'test'; where: string; problem: string; owner: boolean; suggestion: string };
+  /** Stopped by a limit, not by its result: `proofmill devam` goes on with it. */
+  paused?: string;
   reportFile?: string;
   /** Tokens per model call; cached input is shown apart because it costs far less quota. */
   spend?: { step: string; agent: string; input: number; cached: number; output: number; estimated: boolean }[];

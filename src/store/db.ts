@@ -100,6 +100,14 @@ CREATE TABLE IF NOT EXISTS findings (
   history TEXT NOT NULL DEFAULT '[]',
   fixed_state TEXT
 );
+CREATE TABLE IF NOT EXISTS checkpoints (
+  kind TEXT NOT NULL,
+  id INTEGER NOT NULL,
+  pid INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (kind, id)
+);
 CREATE INDEX IF NOT EXISTS calls_task ON calls(task_id);
 CREATE INDEX IF NOT EXISTS calls_at ON calls(agent_id, at);
 `;

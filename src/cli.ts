@@ -19,12 +19,15 @@ import { DESIGN_FILE } from './engine/stages/produce.ts';
 import { play, PLAY_DIR, PLAY_FILE } from './play/play.ts';
 import { ownDispatcher, secondEye } from './engine/dispatch.ts';
 import { deskDispatcher, handBack } from './engine/desk.ts';
-import { readParts, runTeam } from './engine/team.ts';
-import { assertAllowedProject, runTask, TaskError, type Mode } from './engine/task.ts';
+import { checkpointOf, checkpoints, dropCheckpoint } from './engine/checkpoint.ts';
+import { decisionsSection, passedNames, planRules, RULE_ID, rulesIn, rulesWithoutTest } from './engine/rules.ts';
+import { TEST_FILE } from './review/scans.ts';
+import { readParts, resumeTeam, runTeam, type TeamReport } from './engine/team.ts';
+import { assertAllowedProject, resumeTask, runTask, TaskError, type Mode, type TaskReport } from './engine/task.ts';
 import { Store, type Risk } from './store/db.ts';
 import { CALL_TIMEOUT_MS, localMidnightUtc, MODE_BUDGET, TASK_BUDGET, TASK_TOKEN_CAP } from './budget/budget.ts';
 import { openLedger, readCodexLimits, usedNow } from './store/ledger.ts';
-import { loadGates, runGate } from './gates/gates.ts';
+import { loadGates, runGate, type GateResult } from './gates/gates.ts';
 
 /**
  * proofmill status: how full each account is (real codex limit readings plus factory usage from the
@@ -149,10 +152,12 @@ function cmdTasks(args: string[]): void {
     if (opt.abandon !== undefined) {
       const id = Number(opt.abandon);
       const row = store.db.prepare('SELECT status FROM tasks WHERE id = ?').get(id) as { status: string } | undefined;
+      const cp = checkpointOf(store, 'task', id);
       if (!row) console.log(`no task ${id}`);
+      else if (cp?.data.paused && !cp.busy) dropCheckpoint(store, 'task', id), console.log(`task ${id} (${row.status}) closed; devam no longer offers it, its branch is kept`);
       else if (row.status !== 'running' && row.status !== 'pending') console.log(`task ${id} is ${row.status}; only a running task can be abandoned`);
-      else if (lastActivity(id) >= staleBefore) console.log(`task ${id} had activity in the last 45 minutes; it may still be running, so it is not abandoned`);
-      else if (store.abandonTask(id)) console.log(`task ${id} marked basarisiz (abandoned); its branch, if any, is kept`);
+      else if (cp ? cp.busy : lastActivity(id) >= staleBefore) console.log(`task ${id} may still be running, so it is not abandoned`);
+      else if (store.abandonTask(id)) dropCheckpoint(store, 'task', id), console.log(`task ${id} marked basarisiz (abandoned); its branch, if any, is kept`);
       else console.log(`task ${id} finished meanwhile; nothing changed`);
       return;
     }
@@ -161,8 +166,9 @@ function cmdTasks(args: string[]): void {
       .all() as { id: number; title: string; risk: string; status: string; mode: string }[];
     if (!rows.length) console.log('no tasks in this project yet');
     for (const r of rows) {
-      const stale = r.status === 'running' && lastActivity(r.id) < staleBefore;
-      console.log(`#${String(r.id).padEnd(4)} ${r.status.padEnd(12)} ${r.mode}/${r.risk.padEnd(6)} ${r.title}${stale ? '  ← cut off? (no activity for 45+ min)' : ''}`);
+      const cp = checkpointOf(store, 'task', r.id);
+      const stale = r.status === 'running' && (cp ? !cp.busy : lastActivity(r.id) < staleBefore);
+      console.log(`#${String(r.id).padEnd(4)} ${r.status.padEnd(12)} ${r.mode}/${r.risk.padEnd(6)} ${r.title}${stale || cp?.data.paused ? `  ← ${stale ? 'cut off' : 'stopped by a limit'}${cp ? '; go on: devam' : '?'}` : ''}`);
     }
   } finally {
     store.close();
@@ -170,7 +176,7 @@ function cmdTasks(args: string[]): void {
 }
 
 /**
- * proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--by sohbet|isci] [--dry] "request"
+ * proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--rules K1,K2] [--by sohbet|isci] [--dry] "request"
  * --dry only shows the plan: which role resolves to which account, model and effort, and the call
  * budget. No model is called then.
  */
@@ -180,12 +186,12 @@ async function cmdRun(args: string[]): Promise<void> {
   const words: string[] = [];
   for (let i = 0; i < restArgs.length; i++) {
     if (['--dry', '--go', '--ui'].includes(restArgs[i])) opt[restArgs[i].slice(2)] = '1';
-    else if (restArgs[i].startsWith('--')) opt[known(restArgs[i], ['repo', 'base', 'risk', 'size', 'by'])] = valueOf(restArgs, ++i);
+    else if (restArgs[i].startsWith('--')) opt[known(restArgs[i], ['repo', 'base', 'risk', 'size', 'by', 'rules'])] = valueOf(restArgs, ++i);
     else words.push(restArgs[i]);
   }
   const mode = modeArg as Mode;
   if (!['quick', 'feature', 'debug'].includes(mode) || !opt.repo || !words.length) {
-    console.log('usage: proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--ui] [--by sohbet|isci] [--dry] "request"');
+    console.log('usage: proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--rules K1,K2] [--ui] [--by sohbet|isci] [--dry] "request"');
     process.exitCode = 2;
     return;
   }
@@ -196,6 +202,12 @@ async function cmdRun(args: string[]): Promise<void> {
   }
   if (opt.by !== undefined && opt.by !== 'sohbet' && opt.by !== 'isci') {
     console.log('--by must be sohbet (the model in the chat writes the code) or isci (a worker does)');
+    process.exitCode = 2;
+    return;
+  }
+  const rules = opt.rules?.split(',').map((x) => x.trim());
+  if (rules?.some((r) => !RULE_ID.test(r))) {
+    console.log('--rules needs rule numbers of the plan, e.g. --rules K1,K3');
     process.exitCode = 2;
     return;
   }
@@ -227,15 +239,82 @@ async function cmdRun(args: string[]): Promise<void> {
       return;
     }
     const size = opt.size as 'S' | 'M' | 'L' | undefined;
-    const report = await runTask({ repo, base: opt.base ?? 'HEAD', mode, risk, size, request, ui: opt.ui === '1', dispatcher: d, store });
-    console.log(`\n${report.status}${report.branch ? ` — branch ${report.branch}` : ''}`);
-    for (const st of report.steps) console.log(`  ${st.ok ? '✓' : '✗'} ${st.step}: ${st.note.split('\n')[0]}`);
-    for (const a of report.asks) console.log(`  ? ${a}`);
-    if (report.status !== 'tamamlandi') process.exitCode = 1;
-    console.log(`report: ${report.reportFile}`);
+    const report = await runTask({ repo, base: opt.base ?? 'HEAD', mode, risk, size, request, ui: opt.ui === '1', rules, by: opt.by as 'sohbet' | 'isci' | undefined, dispatcher: d, store });
+    showTask(report);
   } finally {
     store.close();
   }
+}
+
+function showTask(report: TaskReport): void {
+  console.log(`\n${report.status}${report.branch ? ` — branch ${report.branch}` : ''}`);
+  for (const st of report.steps) console.log(`  ${st.ok ? '✓' : '✗'} ${st.step}: ${st.note.split('\n')[0]}`);
+  for (const a of report.asks) console.log(`  ? ${a}`);
+  if (report.replan) console.log('  ↩ plana dönüyor: planı düzelt, plan-check ile denetlet, parçayı yeniden başlat');
+  if (report.paused) console.log(`  … sınır yüzünden durdu (${report.paused}); sürdürmek için: devam --task ${report.taskId}`);
+  if (report.status !== 'tamamlandi') process.exitCode = 1;
+  console.log(`report: ${report.reportFile}`);
+}
+
+function showTeam(r: TeamReport): void {
+  console.log(`\n${r.parts.filter((p) => p.ok).length}/${r.parts.length} parça birleşti${r.branch ? ` — branch ${r.branch}` : ''}`);
+  if (r.untested.length) console.log(`✗ denemesi olmayan kural: ${r.untested.join(', ')}; iş bitmiş sayılmaz`);
+  console.log(`report: ${r.file}`);
+  if (!r.ok) process.exitCode = 1;
+}
+
+/**
+ * proofmill devam --repo DIR [--task N | --ekip N] [--by sohbet|isci]: goes on with work that was cut
+ * off or stopped by a limit, after its last finished stage. Without a number: the only one there is.
+ */
+async function cmdResume(args: string[]): Promise<void> {
+  const { opt } = parse(args);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'task', 'ekip', 'by']);
+  if (!opt.repo || (opt.task && opt.ekip) || [opt.task, opt.ekip].some((n) => n !== undefined && !/^[1-9]\d{0,8}$/.test(n)) || (opt.by !== undefined && !['sohbet', 'isci'].includes(opt.by))) {
+    throw new TaskError('usage: proofmill devam --repo <dir> [--task N | --ekip N] [--by sohbet|isci]');
+  }
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const store = Store.forProject(repo);
+  try {
+    let pick: { kind: 'task' | 'ekip'; id: number } | undefined = opt.task ? { kind: 'task', id: Number(opt.task) } : opt.ekip ? { kind: 'ekip', id: Number(opt.ekip) } : undefined;
+    if (!pick) {
+      const all = checkpoints(store);
+      const free = all.filter((w) => !w.busy);
+      if (free.length !== 1) {
+        for (const w of all) console.log(`  --${w.kind} ${w.id}  ${w.busy ? 'çalışıyor' : 'sürdürülebilir'}  ${'options' in w.data ? w.data.options.request.split('\n')[0].slice(0, 80) : w.data.parts.map((p) => p.id).join(', ').slice(0, 80)}`);
+        console.log(free.length ? 'birden çok iş yarıda; numarasını ver' : 'yarıda kalan iş yok');
+        if (free.length) process.exitCode = 2;
+        return;
+      }
+      pick = { kind: free[0].kind, id: free[0].id };
+    }
+    const own = ownDispatcher(store);
+    if (pick.kind === 'ekip') return showTeam(await resumeTeam({ repo, runId: pick.id, dispatcher: own, store }));
+    const { writer, chat } = readSettings();
+    const by = opt.by ?? checkpointOf(store, 'task', pick.id)?.data.options.by ?? writer;
+    showTask(await resumeTask({ repo, taskId: pick.id, dispatcher: by === 'sohbet' ? deskDispatcher(own, repo, store, { family: chat }) : own, store }));
+  } finally {
+    store.close();
+  }
+}
+
+/** proofmill kurallar --repo DIR: runs the tests and the robot, then says which rules of the plan a passing one carries. */
+function cmdRules(args: string[]): void {
+  const { opt } = parse(args);
+  if (!opt.repo) throw new TaskError('usage: proofmill kurallar --repo <dir>');
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const rules = rulesIn(repo);
+  if (!rules.length) throw new TaskError('the plan has no numbered rules; write them in docs/proofmill/plan.md as "- K1: ..."');
+  const gates = loadGates(repo).filter((g) => g.kind === 'test' || g.kind === 'play');
+  const runs = new Map<string, GateResult>(gates.map((g) => [g.name, runGate(repo, g)]));
+  const files = spawnSync('git', ['-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard'], { cwd: repo, encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter((f) => f && TEST_FILE.test(f));
+  const bare = rulesWithoutTest(rules, passedNames(repo, gates, runs, files));
+  for (const r of rules) console.log(`${r.untestable ? '·' : bare.includes(r) ? '✗' : '✓'} ${r.id}: ${r.text.slice(0, 120)}${r.untestable ? '  (denenemez)' : bare.includes(r) ? '  ← geçen bir denemesi yok' : ''}`);
+  for (const [name, r] of runs) if (!r.ok) console.log(`✗ ${name}: ${r.reason ?? 'fails'}`);
+  console.log(bare.length ? `${bare.length}/${rules.length} kuralın geçen denemesi yok; iş bitmiş sayılmaz` : 'denenebilen her kuralın geçen bir denemesi var');
+  if (bare.length || [...runs.values()].some((r) => !r.ok)) process.exitCode = 1;
 }
 
 async function cmdSkills(sub: string | undefined): Promise<void> {
@@ -340,7 +419,9 @@ async function cmdPlanCheck(args: string[]): Promise<void> {
   await step(opt.repo, opt, (c) => {
     const plan = readIf(path.resolve(c.repo, opt.plan ?? 'docs/proofmill/plan.md'));
     if (!plan?.trim()) throw new TaskError('no plan found; write docs/proofmill/plan.md or pass --plan FILE');
-    return planCheckStep(c, plan, { answers: opt.answers ? readFileSync(opt.answers, 'utf8') : undefined, agreement: readIf(path.join(c.repo, AGREEMENT)), design: readIf(path.join(c.repo, DESIGN_FILE)), repoMap: buildRepoMap({ cwd: c.repo, maxTokens: 3_000 }).text });
+    const rules = planRules(plan);
+    console.log(rules.length ? `  numaralı kural: ${rules.length}${rules.some((r) => r.untestable) ? `, denenemez: ${rules.filter((r) => r.untestable).map((r) => r.id).join(', ')}` : ''}` : '  planda numaralı kural yok; "- K1: ..." diye yazılmayan kuralın denemesi izlenemez');
+    return planCheckStep(c, plan, { decisions: decisionsSection(c.repo), answers: opt.answers ? readFileSync(opt.answers, 'utf8') : undefined, agreement: readIf(path.join(c.repo, AGREEMENT)), design: readIf(path.join(c.repo, DESIGN_FILE)), repoMap: buildRepoMap({ cwd: c.repo, maxTokens: 3_000 }).text });
   });
 }
 
@@ -399,8 +480,7 @@ async function cmdTeam(args: string[]): Promise<void> {
       return;
     }
     const r = await runTeam({ repo, base: opt.base ?? 'HEAD', parts, only: opt.only?.split(',').map((x) => x.trim()), parallel, dispatcher, store });
-    console.log(`\n${r.parts.filter((p) => p.ok).length}/${r.parts.length} parça birleşti${r.branch ? ` — branch ${r.branch}` : ''}\nreport: ${r.file}`);
-    if (!r.ok) process.exitCode = 1;
+    showTeam(r);
   } finally {
     store.close();
   }
@@ -480,13 +560,15 @@ switch (cmd) {
   case 'idea': await cmdIdea(rest); break;
   case 'research': await cmdResearch(rest); break;
   case 'plan-check': await cmdPlanCheck(rest); break;
+  case 'devam': await cmdResume(rest); break;
+  case 'kurallar': cmdRules(rest); break;
   case 'done': cmdDone(rest); break;
   case 'play': await cmdPlay(rest); break;
   case 'look': await cmdLook(rest); break;
   case 'gates': cmdGates(rest); break;
   case 'tasks': cmdTasks(rest); break;
   default:
-    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | ekip --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | devam --repo DIR | kurallar --repo DIR | ekip --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
     process.exitCode = cmd ? 1 : 0;
 }
 } catch (e) {

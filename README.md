@@ -31,7 +31,9 @@ and it fills gaps in a vague request by guessing. Proofmill has a mechanism for 
 | Code is written only to satisfy the visible tests | Hidden tests, never shown to the author, run as well |
 | The idea and the plan are vague | Models argue over both before any code; what stays open goes to the user as a choice |
 | Models agree with each other too easily | There is no voting: a serious claim changes the code only through a failing test |
-| Token use runs away | Every task has a call budget and a token cap; the same failure twice in a row stops the work |
+| Parts of one app drift apart | A short file of shared names and decisions goes to every worker |
+| An interrupted run is paid for twice | Every finished stage is saved; `devam` goes on from there |
+| Token use runs away | Every task has a call budget and a token cap; a repeated failure buys at most one more round |
 
 It suits work where mistakes are expensive: accounts, payments, stored data. It is too heavy for a quick single-screen
 experiment; one model is cheaper there.
@@ -43,15 +45,18 @@ The algorithm of one task (`run`). Tests, counts and decisions live in the engin
 ```
 prepare    open a separate git worktree; run every check and keep the result as the baseline
 tests      model B writes visible tests, hidden tests and robot flows
+           each numbered rule of the plan the task names needs a test that carries its number
            medium/high risk: a second model asks "what did you miss?"; B accepts or rejects each point
            the new tests must FAIL on the current code; then all of them are locked
 produce    model A writes the code → every check runs
-           on failure A gets the error summary; the same failure twice in a row stops the task
+           on failure A gets the error summary; when the same failure comes twice in a row (or the
+           rounds run out), another model says what is wrong: the code (one more round with its hint)
+           or the plan (the task stops and says which sentence to change)
 hidden     the hidden tests run; if they fail, A tries once more without seeing them
 review     B reviews without seeing A's comments; at medium/high risk a second model reviews too
            serious finding → a test is written → the engine runs it → if it fails, the finding is proven and A fixes it
            an unproven finding: the other reviewer tries once to refute it or to prove it
-final      that exact commit passes every check in a clean checkout → tamamlandi (done)
+final      that exact commit passes every check in a clean checkout, every named rule with a passing test → tamamlandi (done)
 ```
 
 A and B come from different families (for example Claude and GPT). With one membership they are separate sessions of the
@@ -73,6 +78,16 @@ short, the work does not pass either.
 ```
 tests_run ≥ visible_tests + max(1, hidden_tests)
 ```
+
+**Is a rule of the plan met?** Let `K` be the numbered rules the task (or, for a team, the whole plan) must meet and `P` the
+names of the tests and robot flows that ran and passed:
+
+```
+uncovered = { k ∈ K : no name in P carries k }        the work is not done unless uncovered is empty
+```
+
+The engine matches the number, no model does. Whether a test really checks its rule is judged by the second model that
+reads the tests. If a test runner does not list its tests, the names are read from the files, and only when every test ran and passed.
 
 **Is a finding real?** It is proven when adding its test makes `new` non-empty. It is dropped only when its own test ran and
 passed **and** the other reviewer refutes it. A serious finding in between is not deleted; the task waits as `beklemede`.
@@ -190,7 +205,15 @@ node src/cli.ts run feature --repo <dir> --risk medium --ui "full specification 
 node src/cli.ts play --repo <dir>
 ```
 
-Fill in `docs/proofmill/anlasma.md` (the agreement) and `docs/proofmill/plan.md` before `plan-check`.
+Before `plan-check`, fill in these files and commit them; tasks read them from the starting commit:
+
+- `docs/proofmill/anlasma.md`: the agreement.
+- `docs/proofmill/plan.md`: the plan. Number each rule as `- K1: an empty title is refused`, one testable thing per rule.
+  Mark a rule no test can decide as `- K7 (denenemez): ...` ("cannot be tested"); it is then left out of the count.
+- `docs/proofmill/kararlar.md`: names, data shapes and decisions every part shares. The first 6,000 characters reach every worker.
+
+Name the rules a task must meet with `--rules K1,K2`. The task is refused if they are not in the plan.
+Workers cannot change the plan or the decisions; a decision they had to make is listed in the report, and you add it if it fits.
 In an existing project, skip `new` and start with `gates --repo <dir> --check`, then `--save`. Tasks do not run in a project without a test command.
 
 ### When the chat writes the code
@@ -215,8 +238,17 @@ Write `docs/proofmill/parcalar.json` and run `node src/cli.ts ekip --repo <proje
 ]
 ```
 
-Required: `id` (lowercase letters, digits, `-`) and `request`. Optional: `mode`, `risk`, `size`, `ui`, `after`, `files`. At most 20 parts.
+Give each part its rules: `"rules": ["K1", "K2"]`. A team is not done while a rule of the plan has no passing test.
+
+Required: `id` (lowercase letters, digits, `-`) and `request`. Optional: `mode`, `risk`, `size`, `ui`, `after`, `files`, `rules`. At most 20 parts.
 Use `--parallel 2` only for parts whose files, data and screens are truly separate.
+
+### After an interruption
+
+The window was closed, the computer slept, or an account reached its limit: `node src/cli.ts devam --repo <project>` ("devam"
+means continue). It goes on after the last finished stage, with the files the worker left half done. The checks run again;
+the model calls of finished stages are not repeated. A team keeps its joined parts. If several things are waiting, it lists them; pass `--task N` or `--ekip N`.
+A run that is still working is never taken over. `tasks --abandon N` closes a task instead.
 
 ## Commands
 
@@ -231,11 +263,13 @@ All of them run as `node src/cli.ts <command>`.
 | `research --repo D --kind fikir\|plan\|tasarim\|hata "question"` | Web research with sources (idea, plan, design, bug) | yes |
 | `idea --repo D [--research F] [--mine F] "idea"` | Models write the idea blind, then argue | yes |
 | `plan-check --repo D [--plan F] [--answers F]` | Checks the plan; `--answers` is your reply to its findings | yes |
-| `run quick\|feature\|debug --repo D [--base REF] [--risk low\|medium\|high] [--size S\|M\|L] [--ui] [--by sohbet\|isci] "request"` | Takes one task from start to finish | yes |
+| `run quick\|feature\|debug --repo D [--base REF] [--risk low\|medium\|high] [--size S\|M\|L] [--rules K1,K2] [--ui] [--by sohbet\|isci] "request"` | Takes one task from start to finish | yes |
 | `done --repo D --task N "report"` | Hands the chat's code back to the waiting task | no |
 | `ekip --repo D [--parts F] [--base REF] [--only a,b] [--parallel N]` | Runs the list of parts | yes |
 | `play --repo D [--no-bot]` | The robot user, at phone and desktop size | no |
 | `look --repo D [--shots DIR] [--producer FAMILY]` | Compares the screenshots with the plan; run `play` first | yes |
+| `devam --repo D [--task N\|--ekip N] [--by sohbet\|isci]` | Continues interrupted work after its last finished stage | yes |
+| `kurallar --repo D` | Runs the tests and the robot, then shows which rules of the plan have a passing test | no |
 | `tasks --repo D [--abandon N]` | Lists tasks; closes one that was cut off | no |
 | `skills [sync]` | Lists or downloads the method notes | no |
 | `review [--base REF] [--paths a,b] [--pack N] [--out F] "request"` | Reviews changes to this repository itself | yes |
@@ -255,6 +289,8 @@ The report is in `<project>/.proofmill/reports/`. The work stays on a local `pro
 | `beklemede` | Waiting: a decision is open | Settle the `?` line in the report; ask the user if it is about taste, money, scope or law |
 | `dogrulanmadi` | Not verified: there is work, but it could not be confirmed | Do not trust the branch; read why |
 | `basarisiz` | Failed: the work could not be done | Read the `✗` line and make the specification clearer |
+| `plana-dondu` | (`ekip`) Back to the plan: the request or its test is wrong, not the code | Correct the plan as the report suggests, run `plan-check`, then the part again |
+| `dal-degisti` | (`ekip`) Someone committed to the team branch while it worked; nothing was overwritten | Start the rest from that branch: `ekip --base <branch> --only ...` |
 | `cakisti`, `birlikte-bozuk` | (`ekip`) Conflicts with, or breaks together with, the other parts | Resolve it by hand, then continue with the `--base … --only …` command in the report |
 | `baslamadi` | (`ekip`) Not started: a part it waits for did not join | Fix that part first |
 
@@ -267,7 +303,8 @@ The report is in `<project>/.proofmill/reports/`. The work stays on a local `pro
 | `no test gate` | Add a working `test` script to the project |
 | `playwright is not installed` | `npm install -D playwright` in the project |
 | `artık listede olmayan model` (model no longer listed) | Set up again with `node setup.mjs` |
-| `cut off?` in the output of `tasks` | The task was interrupted: `tasks --repo D --abandon N`; its branch is kept |
+| `cut off` or `stopped by a limit` in the output of `tasks` | `devam --repo D` continues it; `tasks --repo D --abandon N` closes it and keeps its branch |
+| `no test carries K3` | Make the rule testable in the plan, or mark it `(denenemez)` |
 
 ## Working on this repository
 

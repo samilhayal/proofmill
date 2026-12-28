@@ -461,12 +461,14 @@ export interface PlanCheck {
 }
 
 const PLAN = `You will implement <plan> tomorrow and may ask nobody anything. You know only what is written
-in <agreement>, <plan>, <design_rules> and <repo_map>. Find every place where you would have to guess.
+in <agreement>, <plan>, <decisions>, <design_rules> and <repo_map>. Find every place where you would have to guess.
 - Check: goal and scope; each slice is something a user can do, small, and testable by using it; every
   rule, limit, formula and wrong-input case has a stated result; names and data shapes match <repo_map>;
   the order of slices works; what "done" looks like on screen; what is out of scope.
 - When <agreement> is there, it is what the owner said yes to: anything the plan drops, adds or changes
   against it is a gap ("owner" decides).
+- Rules numbered K1, K2, ... are each proven by a test that carries the number: report one that no test
+  could decide, or that holds two rules at once, unless it is marked "(denenemez)".
 - Look for contradictions, for work nobody needs in the first version, and for rules whose examples
   do not follow from them.
 - <answers>, when there, is the planner's reply to gaps found earlier. A gap whose answer holds is
@@ -480,10 +482,10 @@ in <agreement>, <plan>, <design_rules> and <repo_map>. Find every place where yo
  * Two models read the plan with no memory of the conversation and without seeing each other. The
  * planner fixes the plan or answers; what is still open after its answers goes to the owner.
  */
-export async function planCheckStep(ctx: StepContext, planText: string, extra: { agreement?: string; design?: string; repoMap?: string; answers?: string } = {}): Promise<StepResult> {
+export async function planCheckStep(ctx: StepContext, planText: string, extra: { agreement?: string; design?: string; repoMap?: string; answers?: string; decisions?: string } = {}): Promise<StepResult> {
   const prompt = assemblePrompt({
     stepTemplate: PLAN, compression: 'off',
-    context: [extra.agreement ? section('agreement', extra.agreement) : '', section('plan', planText), extra.answers ? section('answers', extra.answers) : '', extra.design ? section('design_rules', extra.design) : '', extra.repoMap ? section('repo_map', extra.repoMap) : ''].filter(Boolean).join('\n\n'),
+    context: [extra.agreement ? section('agreement', extra.agreement) : '', section('plan', planText), extra.answers ? section('answers', extra.answers) : '', extra.decisions ?? '', extra.design ? section('design_rules', extra.design) : '', extra.repoMap ? section('repo_map', extra.repoMap) : ''].filter(Boolean).join('\n\n'),
   });
   const p: Packet = { prompt, schema: PLAN_SCHEMA, timeoutMs: CALL_TIMEOUT_MS.medium };
   // The plan is the chat's; nobody checks their own work.

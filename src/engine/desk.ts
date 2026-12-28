@@ -10,6 +10,7 @@ import { excludeFactoryDir } from '../worktree/worktree.ts';
 import type { Dispatcher, DispatchResult, Worker } from './dispatch.ts';
 
 export const DESK_AGENT = 'sohbet';
+export const NOT_HANDED_BACK = 'the chat did not hand the work back in time';
 const WAIT_MS = 3 * 3600_000;
 
 const files = (repo: string, task: number) => {
@@ -37,7 +38,7 @@ export function deskDispatcher(inner: Dispatcher, repo: string, store: Store, o:
       try {
         while (!existsSync(f.done)) {
           if (store.task(site.taskId!).status !== 'running') return { ok: false, reason: 'the task was abandoned' };
-          if (Date.now() > until) return { ok: false, reason: 'the chat did not hand the work back in time' };
+          if (Date.now() > until) return { ok: false, reason: NOT_HANDED_BACK };
           await new Promise((r) => setTimeout(r, o.pollMs ?? 1_000));
         }
         const text = readFileSync(f.done, 'utf8');

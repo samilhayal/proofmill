@@ -12,12 +12,11 @@ import { runGate, stateId } from '../../gates/gates.ts';
 import { assemblePrompt } from '../../prompt/assemble.ts';
 import { addFinding, gatekeeping, transition } from '../../review/findings.ts';
 import { scanEmbeddedValues, TEST_FILE } from '../../review/scans.ts';
-import { createLock } from '../../tests/lock.ts';
 import { writeConfined } from '../../worktree/confined.ts';
 import * as P from '../prompts.ts';
 import { PROVEN_FINDINGS_SCHEMA, REVIEW_TEMPLATE, type Finding } from '../review.ts';
 import { secondEye, type Worker } from '../dispatch.ts';
-import type { Checked, StageResult, TaskRun } from '../task-run.ts';
+import { TAKEOVER, type Checked, type StageResult, type TaskRun } from '../task-run.ts';
 import { riskOfChange, TaskError } from '../task-types.ts';
 import { verifyHidden } from './hidden.ts';
 
@@ -57,9 +56,13 @@ function isSmall(t: TaskRun): boolean {
   return small;
 }
 
-export async function reviewStage(t: TaskRun, produced: Checked): Promise<StageResult> {
-  for (const h of scanEmbeddedValues(produced.diff, t.testSources)) t.signals.push(`${h.file}:${h.line} ${h.rule}: ${h.text}`);
-  if (!(t.o.size === 'S' && isSmall(t))) {
+/** Without `produced` the task goes on after its findings were proven: only their fix is left. */
+export async function reviewStage(t: TaskRun, produced?: Checked): Promise<StageResult> {
+  for (const h of produced ? scanEmbeddedValues(produced.diff, t.testSources) : []) t.signals.push(`${h.file}:${h.line} ${h.rule}: ${h.text}`);
+  if (!produced) {
+    const stop = await fixProven(t);
+    if (stop) return stop;
+  } else if (!(t.o.size === 'S' && isSmall(t))) {
     const stop = await blindReview(t);
     if (stop) return stop;
   }
@@ -84,7 +87,7 @@ async function blindReview(t: TaskRun): Promise<StageResult> {
     t.ask(`the change is too large or partly unreadable for one review (${pack.incomplete.join('; ')}); split it or review it in parts`);
     return 'beklemede';
   }
-  const context = [pack.text, P.section('test_runner', t.runner), P.section('repo_map', t.map())].join('\n\n');
+  const context = [pack.text, t.decisions, P.section('test_runner', t.runner), P.section('repo_map', t.map())].filter(Boolean).join('\n\n');
   const reviewPrompt = assemblePrompt({ stepTemplate: `${REVIEW_TEMPLATE}\n\n${P.WITH_PROOF}`, context });
   const { r: rv, w: reviewer } = await t.schemaCall(`review_of_${producer.family}`, () => t.packetCall(reviewPrompt, PROVEN_FINDINGS_SCHEMA), 'review', 'verify');
   if (!rv.ok) return 'dogrulanmadi';
@@ -207,13 +210,23 @@ async function blindReview(t: TaskRun): Promise<StageResult> {
   if (!proven.length || t.overCap('finding-fix')) return undefined;
 
   t.head = t.commit('proofmill: proof tests');
-  t.lock = createLock(dir, [...new Set([...t.acceptance, ...t.trackedTests()])]);
-  const list2 = proven.map((p) => {
+  t.lock = t.lockTests();
+  t.proven = proven.map((p) => {
     const f = found[ids.indexOf(p.id)];
-    return `- ${f.file}:${f.line} ${f.claim} (test: ${p.test})`;
-  }).join('\n');
+    return { ...p, claim: `- ${f.file}:${f.line} ${f.claim} (test: ${p.test})` };
+  });
+  t.save('proven');
+  return fixProven(t);
+}
+
+/** One round of the producer on the proven findings, verified on the fix state. */
+async function fixProven(t: TaskRun): Promise<StageResult> {
+  const { dir, store, taskId, proven } = t;
+  // Unfinished work of a run that was cut off here.
+  const begun = !!t.git(dir, ['status', '--porcelain', '--untracked-files=all']).out.trim();
+  const list2 = proven.map((p) => p.claim).join('\n');
   const proofTests = proven.map((p) => `## ${p.test}\n${t.readTest(p.test)}`).join('\n\n');
-  const fixPrompt = assemblePrompt({ stepTemplate: P.FINDING_FIX, context: [P.section('findings', list2), P.section('proof_tests', proofTests), P.section('repo_map', t.map())].join('\n\n') });
+  const fixPrompt = assemblePrompt({ stepTemplate: P.FINDING_FIX, context: [P.section('findings', list2), P.section('proof_tests', proofTests), t.decisions, P.section('repo_map', t.map())].filter(Boolean).join('\n\n') }) + (begun ? `\n\n${TAKEOVER}` : '');
   const fx = await t.produceCall('finding-fix', fixPrompt, fixPrompt);
   if (!fx.ok) return undefined;
   const c = await t.check(t.head, proven.flatMap((p) => p.names));

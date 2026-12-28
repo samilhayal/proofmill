@@ -3,17 +3,20 @@
 // checks run again there: two parts that each work can still break together. The owner's branch is
 // never touched; what cannot join is left on its own branch for the chat.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { baselineOf, compareOtherGate, compareToBaseline } from '../gates/baseline.ts';
 import { loadGates, runGate, type Gate, type GateResult } from '../gates/gates.ts';
 import { mergeFlows } from '../play/flows.ts';
 import { PLAY_FILE } from '../play/play.ts';
 import type { Risk, Store } from '../store/db.ts';
-import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree } from '../worktree/worktree.ts';
+import { TEST_FILE } from '../review/scans.ts';
+import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree, resolveCommit, worktreesDir } from '../worktree/worktree.ts';
+import { beat, checkpointOf, claimCheckpoint, dropCheckpoint, openCheckpoint, saveCheckpoint, type TeamCheckpoint } from './checkpoint.ts';
 import type { Dispatcher } from './dispatch.ts';
-import { makeGit } from './task-run.ts';
-import { assertAllowedProject, runTask } from './task.ts';
+import { passedNames, RULE_ID, rulesIn, rulesWithoutTest, type PlanRule } from './rules.ts';
+import { makeGit, publishBranch } from './task-run.ts';
+import { assertAllowedProject, resumeTask, runTask } from './task.ts';
 import { TaskError, type Mode, type TaskOptions, type TaskReport } from './task-types.ts';
 
 export interface Part {
@@ -28,6 +31,8 @@ export interface Part {
   after?: string[];
   /** Files or folders it will change. Two parts that name the same one never run at the same time. */
   files?: string[];
+  /** Numbers of the plan's rules it must meet. */
+  rules?: string[];
 }
 
 /** One spelling per path; empty for the whole project or a place outside it, which no part may claim. */
@@ -72,6 +77,7 @@ export function readParts(json: string): Part[] {
     if (p.size && !['S', 'M', 'L'].includes(p.size)) throw new TaskError(`part "${p.id}": size must be S, M or L`);
     if (p.after !== undefined && !Array.isArray(p.after)) throw new TaskError(`part "${p.id}": after must be a list of ids`);
     if (p.files !== undefined && !(Array.isArray(p.files) && p.files.every((f) => typeof f === 'string' && place(f)))) throw new TaskError(`part "${p.id}": files must be a list of paths`);
+    if (p.rules !== undefined && !(Array.isArray(p.rules) && p.rules.every((r) => typeof r === 'string' && RULE_ID.test(r)))) throw new TaskError(`part "${p.id}": rules must be a list such as ["K1", "K2"]`);
   }
   for (const p of list) for (const a of p.after ?? []) if (!ids.has(a)) throw new TaskError(`part "${p.id}" waits for "${a}", which is not in the list`);
   const placed = new Set<string>();
@@ -101,25 +107,66 @@ export interface TeamReport {
   ok: boolean;
   parts: PartResult[];
   branch?: string;
+  /** Rules of the plan no passing test carries on the joined branch: the app is not done while there are any. */
+  untested: string[];
   file: string;
 }
 
 export async function runTeam(o: TeamOptions): Promise<TeamReport> {
   assertAllowedProject(o.repo);
   if (!(o.parallel >= 1)) throw new TaskError('at least one worker is needed');
-  const say = o.say ?? console.log;
   for (const id of o.only ?? []) if (!o.parts.some((p) => p.id === id)) throw new TaskError(`no part "${id}" in the list`);
   const parts = o.only ? o.parts.filter((p) => o.only!.includes(p.id)) : o.parts;
   const runId = o.store.createRun({ mode: 'ekip', title: parts.map((p) => p.id).join(', ').slice(0, 80), budgetCalls: 0 });
+  const cp: TeamCheckpoint = { base: resolveCommit(o.repo, o.base), tree: `ekip-${runId}`, parts: o.parts, only: o.only, parallel: o.parallel, tasks: {}, done: [], passed: {} };
+  openCheckpoint(o.store, 'ekip', runId, cp);
+  return work(o, runId, cp);
+}
+
+/** Goes on with a team that was cut off: parts that passed stay, unfinished ones continue from their last stage. */
+export async function resumeTeam(o: Pick<TeamOptions, 'repo' | 'dispatcher' | 'store' | 'gates' | 'fetch' | 'say'> & { runId: number }): Promise<TeamReport> {
+  assertAllowedProject(o.repo);
+  const cp = claimCheckpoint(o.store, 'ekip', o.runId);
+  const left = path.join(worktreesDir(o.repo), cp.tree);
+  if (existsSync(left)) {
+    try {
+      removeWorktree({ dir: left, base: cp.base, repo: o.repo }); // joining is repeated from the branch
+    } catch {
+      /* still in use by a program of the old run: it stays, this run has its own */
+    }
+  }
+  cp.tree = `ekip-${o.runId}-${Date.now().toString(36)}`;
+  // A part that a limit stopped, and those that waited for it, get their turn again.
+  const again = (r: PartResult) => !r.ok && (r.state === 'baslamadi' || (cp.tasks[r.id] !== undefined && !!checkpointOf(o.store, 'task', cp.tasks[r.id])));
+  cp.done = cp.done.filter((r) => !again(r));
+  saveCheckpoint(o.store, 'ekip', o.runId, cp);
+  return work({ ...o, base: cp.base, parts: cp.parts, only: cp.only, parallel: cp.parallel }, o.runId, cp);
+}
+
+async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<TeamReport> {
+  const say = o.say ?? console.log;
+  const parts = o.only ? o.parts.filter((p) => o.only!.includes(p.id)) : o.parts;
   const branch = `proofmill/ekip-${runId}`;
-  const wt = openTaskWorktree(o.repo, { name: `ekip-${runId}`, base: o.base });
+  const save = () => {
+    if (!saveCheckpoint(o.store, 'ekip', runId, cp)) throw new TaskError('this team was taken over by another run');
+  };
+  // The commit that passed, not whatever the branch points at now.
+  const wt = openTaskWorktree(o.repo, { name: cp.tree, base: cp.head ?? cp.base });
+  const still = beat(o.store, 'ekip', runId);
   try {
     linkNodeModules(wt);
     const git = makeGit(ensureNoPushHooks(o.repo));
+    let tip = git(o.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], [0, 1]).out.trim();
+    // Joining moves the branch; commits somebody else put on it would be lost.
+    if (tip && (!cp.head || git(o.repo, ['merge-base', '--is-ancestor', tip, cp.head], [0, 1]).status === 1)) throw new TaskError(`${branch} was changed after the team stopped; start a new one from it: ekip --base ${branch} --only ...`);
+    if (cp.head && tip !== cp.head) {
+      if (!publishBranch(git, o.repo, branch, cp.head, tip)) throw new TaskError(`${branch} is checked out somewhere; switch that copy to another branch, then go on`);
+      tip = cp.head;
+    }
     const gates = () => o.gates ?? loadGates(wt.dir);
     let runs = new Map<string, GateResult>(gates().map((g) => [g.name, runGate(wt.dir, g)]));
     let head = wt.base;
-    const done = new Map<string, PartResult>();
+    const done = new Map<string, PartResult>(cp.done.map((r) => [r.id, r]));
 
     /** Joins a finished part and runs every check on the result. Synchronous: one part at a time. */
     const join = (p: Part, task: TaskReport): PartResult => {
@@ -149,7 +196,15 @@ export async function runTeam(o: TeamOptions): Promise<TeamReport> {
       if (broken.length) return back('birlikte-bozuk', `works alone, breaks with the earlier parts: ${broken.join('; ')}`);
       git(wt.dir, ['reset', '--hard', '-q', 'HEAD']);
       const joined = git(wt.dir, ['rev-parse', 'HEAD']).out.trim();
-      git(wt.dir, ['branch', '-f', branch, joined]); // first: if it fails, later parts must not build on this one
+      const before = cp.head;
+      cp.head = joined;
+      save(); // before the branch moves: after a cut it may lag behind this, never be ahead
+      if (!publishBranch(git, o.repo, branch, joined, tip)) {
+        cp.head = before;
+        save();
+        return back('dal-degisti', `${branch} was changed or checked out while the team worked; it was left alone`);
+      }
+      tip = joined;
       runs = now;
       head = joined;
       return { id: p.id, ok: true, state: 'birlesti', note: 'joined; all checks pass together', branch: task.branch, task };
@@ -158,12 +213,28 @@ export async function runTeam(o: TeamOptions): Promise<TeamReport> {
     const others = (p: Part) =>
       parts.filter((x) => x !== p && !done.get(x.id)?.ok).map((x) => `- ${x.id}: ${x.request.split('\n')[0].slice(0, 160)}${x.files?.length ? ` (${x.files.join(', ')})` : ''}`).join('\n');
 
-    const work = async (p: Part): Promise<PartResult> => {
+    const decided = () => [...done.values()].filter((r) => r.ok && r.task?.decisions?.length).flatMap((r) => r.task!.decisions!.map((d) => `- ${r.id}: ${d}`)).join('\n');
+
+    /** What an earlier, cut run of this team left of a part; undefined when it has to start anew. */
+    const goOn = async (p: Part): Promise<TaskReport | undefined> => {
+      const id = cp.tasks[p.id];
+      if (id === undefined) return undefined;
+      if (cp.passed[p.id]) {
+        dropCheckpoint(o.store, 'task', id); // cut between the two
+        return cp.passed[p.id];
+      }
+      if (checkpointOf(o.store, 'task', id)) return resumeTask({ repo: o.repo, taskId: id, dispatcher: o.dispatcher, store: o.store, gates: o.gates, fetch: o.fetch, onDone: passed(p) });
+      return undefined;
+    };
+
+    const passed = (p: Part) => (task: TaskReport) => { cp.passed[p.id] = structuredClone(task); save(); };
+
+    const build = async (p: Part): Promise<PartResult> => {
       try {
-        const task = await runTask({ repo: o.repo, base: head, mode: p.mode ?? 'feature', risk: p.risk, size: p.size, ui: p.ui, request: p.request, alongside: others(p), dispatcher: o.dispatcher, store: o.store, gates: o.gates, fetch: o.fetch });
+        const task = (await goOn(p)) ?? await runTask({ repo: o.repo, base: head, mode: p.mode ?? 'feature', risk: p.risk, size: p.size, ui: p.ui, request: p.request, alongside: others(p), earlier: decided(), rules: p.rules, onTask: (id) => { cp.tasks[p.id] = id; save(); }, onDone: passed(p), dispatcher: o.dispatcher, store: o.store, gates: o.gates, fetch: o.fetch });
         if (task.status === 'tamamlandi' && task.commit) return join(p, task);
         const why = task.asks[0] ?? task.steps.findLast((s) => !s.ok)?.note.split('\n')[0] ?? 'nothing was changed';
-        return { id: p.id, ok: false, state: task.status, note: why, branch: task.branch, task };
+        return { id: p.id, ok: false, state: task.replan ? 'plana-dondu' : task.status, note: task.replan ? `${task.replan.where}: ${task.replan.problem} → ${task.replan.suggestion}` : why, branch: task.branch, task };
       } catch (e) {
         return { id: p.id, ok: false, state: 'basarisiz', note: (e as Error).message };
       }
@@ -172,9 +243,11 @@ export async function runTeam(o: TeamOptions): Promise<TeamReport> {
     const running = new Map<string, Promise<void>>();
     const settle = (r: PartResult) => {
       done.set(r.id, r);
+      cp.done = [...done.values()];
+      save();
       say(`${r.ok ? '✓' : '✗'} ${r.id}: ${r.state} — ${r.note} (${done.size}/${parts.length})`);
     };
-    let waiting = [...parts];
+    let waiting = parts.filter((p) => !done.has(p.id));
     while (waiting.length || running.size) {
       for (const p of waiting) {
         const after = (p.after ?? []).filter((a) => parts.some((x) => x.id === a));
@@ -182,7 +255,7 @@ export async function runTeam(o: TeamOptions): Promise<TeamReport> {
         if (missing) settle({ id: p.id, ok: false, state: 'baslamadi', note: `waits for "${missing}", which did not join` });
         else if (running.size < o.parallel && after.every((a) => done.has(a)) && !parts.some((x) => running.has(x.id) && clash(p, x))) {
           say(`… ${p.id}: başladı`);
-          running.set(p.id, work(p).then((r) => { running.delete(p.id); settle(r); }));
+          running.set(p.id, build(p).then((r) => { running.delete(p.id); settle(r); }));
         }
       }
       waiting = waiting.filter((p) => !done.has(p.id) && !running.has(p.id));
@@ -190,18 +263,28 @@ export async function runTeam(o: TeamOptions): Promise<TeamReport> {
     }
 
     const results = parts.map((p) => done.get(p.id)!);
-    const joined = head !== wt.base;
-    return { ok: results.every((r) => r.ok), parts: results, ...(joined ? { branch } : {}), file: writeTeamReport(o.repo, runId, results, joined ? branch : undefined) };
+    const joined = head !== cp.base;
+    // Rules that belong to parts nobody asked for now are not missed yet.
+    const later = new Set(o.parts.filter((p) => !parts.includes(p)).flatMap((p) => p.rules ?? []));
+    const files = git(wt.dir, ['ls-files']).out.split('\n').filter((f) => f && TEST_FILE.test(f));
+    const untested = rulesWithoutTest(rulesIn(wt.dir).filter((r) => !later.has(r.id)), passedNames(wt.dir, gates(), runs, files));
+    const paused = results.some((r) => !r.ok && cp.tasks[r.id] !== undefined && !!checkpointOf(o.store, 'task', cp.tasks[r.id]));
+    const file = writeTeamReport(o.repo, runId, results, untested, paused, joined ? branch : undefined);
+    if (paused) saveCheckpoint(o.store, 'ekip', runId, cp, { release: true });
+    else dropCheckpoint(o.store, 'ekip', runId, { own: true });
+    return { ok: results.every((r) => r.ok) && !untested.length, parts: results, untested: untested.map((r) => r.id), ...(joined ? { branch } : {}), file };
   } finally {
+    still();
     removeWorktree(wt);
   }
 }
 
-function writeTeamReport(repo: string, id: number, parts: PartResult[], branch?: string): string {
+function writeTeamReport(repo: string, id: number, parts: PartResult[], untested: PlanRule[], paused: boolean, branch?: string): string {
   const spend = parts.flatMap((p) => p.task?.spend ?? []);
   const k = (n: number) => `${Math.round(n / 1000)}k`;
   const sum = (f: 'input' | 'cached' | 'output') => spend.reduce((n, s) => n + s[f], 0);
   const left = parts.filter((p) => !p.ok);
+  const decisions = parts.flatMap((p) => (p.task?.decisions ?? []).map((d) => `- ${p.id}: ${d}`));
   const dir = path.join(repo, '.proofmill', 'reports');
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `ekip-${id}.md`);
@@ -211,8 +294,11 @@ function writeTeamReport(repo: string, id: number, parts: PartResult[], branch?:
     branch ? `Dal: \`${branch}\`` : 'Hiçbir parça birleşmedi.',
     '',
     ...parts.map((p) => `- ${p.ok ? '✓' : '✗'} ${p.id}: ${p.state} — ${p.note}${p.branch ? ` · dal \`${p.branch}\`` : ''}${p.task?.reportFile ? ` · rapor ${path.basename(p.task.reportFile)}` : ''}`),
+    ...(untested.length ? ['', '## Denemesi olmayan kurallar: iş bitmiş sayılmaz', ...untested.map((r) => `- ${r.id}: ${r.text}`)] : []),
+    ...(decisions.length ? ['', '## Yazanların verdiği kararlar (uygunsa docs/proofmill/kararlar.md dosyasına ekle)', ...decisions] : []),
     '',
     `Harcama: ${k(sum('input') - sum('cached'))} yeni giriş, ${k(sum('cached'))} önbellekten, ${k(sum('output'))} çıkış`,
+    ...(paused ? ['', `Sınır yüzünden duranlar: devam --repo "${repo}" --ekip ${id}`] : []),
     ...(left.length ? ['', `Kalanlar düzelince: ekip --repo "${repo}" --base ${branch ?? 'HEAD'} --only ${left.map((p) => p.id).join(',')}`] : []),
   ].join('\n')}\n`);
   return file;

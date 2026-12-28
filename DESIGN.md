@@ -74,6 +74,23 @@ Motor: `src/engine/task.ts` sırayı yürütür, aşamalar `src/engine/stages/` 
 Durumlar: `tamamlandi` (her şey doğrulandı), `beklemede` (karar kullanıcıda), `dogrulanmadi`
 (iş var ama doğrulanamadı), `basarisiz` (iş yapılamadı).
 
+### Plan kuralları, ortak kararlar, plana dönüş (`rules.ts`, `stages/replan.ts`)
+
+- Plandaki `- K1: ...` satırları numaralı kuraldır. Görev `--rules` ile kurallarını söyler; adında o numarayı taşıyan görünür bir test
+  ya da robot akışı yoksa yazara bir kez sorulur, hâlâ yoksa kod yazılmadan durur. Sonunda temiz kopyada o deneme koşmuş ve geçmiş
+  olmalı. Eşleştirmeyi motor yapar. Denemenin kuralı gerçekten ölçüp ölçmediği testleri okuyan ikinci modelin işidir.
+- `docs/proofmill/kararlar.md` testi, kodu ve denetimi yapan her modele gider. Plan ve kararlar testlerle birlikte kilitlidir.
+  Yazan zorunlu bir ortak karar verirse `DECISION:` satırıyla bildirir; ekipte birleşen parçanın kararları sonrakilere geçer.
+- Aynı hata iki kez dönünce ya da turlar bitince üreticinin ailesinden olmayan bir model bakar: kod yanlışsa bir tur daha, istek ya da
+  test yanlışsa `beklemede` ve düzeltilecek cümle. Görev başına bir kez. Gizli testleri görmez.
+
+### Kaldığı yerden devam (`checkpoint.ts`)
+
+Her aşamanın sonunda durum `state.db` içine, commit'ler `refs/proofmill/task-N` altına yazılır: testler, kod, kanıtlanan bulgular,
+denetim. `devam` eski klasördeki yarım dosyaları bir commit'e alır, yeni kopyayı başlangıç commit'inde açar, başlangıç ölçümünü
+yeniden yapar, sonra son biten aşamaya döner. Kayıttaki "geçti" sözüne güvenmez, denemeleri yeniden koşar. Gizli testler yoksa ya da
+değişmişse sürmez. Kaydı bir süreç tutar ve dakikada bir yeniler; o yaşarken başkası alamaz. Bütçe sıfırlanmaz.
+
 ## Ekip (`proofmill ekip`)
 
 `src/engine/team.ts`, `docs/proofmill/parcalar.json` listesini okur ve parçaları varsayılan olarak sırayla yaptırır: tutarlılık
@@ -125,12 +142,17 @@ hızdan önce gelir. Aynı anda yazmak, kullanıcı isterse ya da parçalar ger�
 | `ekip --repo X [--parts F] [--base REF] [--only a,b] [--parallel N] [--dry]` | Parçalar sırayla; `--parallel` ile aynı anda |
 | `done --repo X --task N "rapor"` | Sohbetin yazdığı kodu bekleyen göreve geri verir |
 | `play --repo X` | Robot kullanıcı: akışlar ve rastgele dokunmalar, telefon ve masaüstü boyunda |
+| `devam --repo X [--task N\|--ekip N]` | Yarıda kalan işi son biten aşamadan sürdürür |
+| `kurallar --repo X` | Planın hangi kuralının geçen denemesi var |
 | `tasks --repo X [--abandon N]` | Görevler, yarıda kalanlar |
 | `review [--paths] [--pack N] [--out F] "talep"` | Proofmill'in kendi değişikliklerinin kör denetimi |
 
 Günlük kullanım komutla değil, Claude Code ya da Codex sohbetindeki `proofmill` skill'iyle olur (`skill/SKILL.md`, kurulum yerleştirir).
 
 ## Bilinen sınırlar ve sıradakiler
+
+- Testlerini tek tek adlandırmayan bir koşucuda (vitest, pytest, go, cargo) kural eşlemesi dosyadaki adlara bakar; yalnız hepsi koşup geçtiyse sayar.
+- Kesilen bir denetim baştan yapılır; testle kanıtlanmış ama kaydı yetişmemiş bulgu görevi bekletir.
 
 - Yeni akış gerçek modelle ve gerçek uygulamayla ölçülmedi. Ölçü çalışan uygulama, süre ve token;
   doğrudan tek modeli geçemezse Proofmill bırakılır.

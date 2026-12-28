@@ -86,7 +86,8 @@ async function inReadCopy<T>(cwd: string, fn: (dir: string) => Promise<T>): Prom
   const state = () => {
     const parts = [['for-each-ref', '--format=%(refname) %(objectname)'], ['rev-parse', 'HEAD'], ['status', '--porcelain', '--untracked-files=all'], ['stash', 'list']].map((a) => git(a));
     if (parts.some((p) => p.status !== 0)) throw new Error('could not read the task repository state around a read call');
-    return parts.map((p) => p.stdout).join('\n--\n');
+    // The engine's own bookmarks may move meanwhile: another part of a team reached its next stage.
+    return parts.map((p) => p.stdout.replace(/^refs\/proofmill\/.*\n/gm, '')).join('\n--\n');
   };
   const before = state();
   const out = await withReadWorktree(cwd, head, (wt) => fn(wt.dir));

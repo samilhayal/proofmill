@@ -16,7 +16,8 @@ import { createLock, scanForBypass } from '../../tests/lock.ts';
 import { linkNodeModules, withReadWorktree } from '../../worktree/worktree.ts';
 import { lessons, noteFailures } from '../lessons.ts';
 import * as P from '../prompts.ts';
-import type { Checked, StageResult, TaskRun } from '../task-run.ts';
+import { TAKEOVER, type Checked, type StageResult, type TaskRun } from '../task-run.ts';
+import { askThePlan } from './replan.ts';
 
 /** Design rules a project keeps for its screens (written in the plan step from research). */
 export const DESIGN_FILE = 'docs/proofmill/tasarim.md';
@@ -94,11 +95,12 @@ async function settleDispute(t: TaskRun, claims: string[]): Promise<{ upheld: bo
 
 export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { produced: Checked }> {
   const { o } = t;
-  const maxRounds = 1 + (t.risk === 'high' ? 3 : 2);
+  let maxRounds = 1 + (t.risk === 'high' ? 3 : 2);
   const skills = methodNotes(t);
   const before = lessons(t.store);
   const design = [
-    designRules(t), flowRules(t),
+    designRules(t), flowRules(t), t.decisions,
+    o.earlier ? P.section('earlier_decisions', o.earlier) : '',
     o.alongside ? P.section('parallel_work', o.alongside) : '',
     before.length ? P.section('seen_before', before.join('\n')) : '',
   ].filter(Boolean).join('\n\n');
@@ -106,6 +108,9 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
   let lastFailure = '';
   let lastDiff = '';
   let disputed = false;
+  let askedPlan = false;
+  // A continued task may already hold unfinished work.
+  const begun = !!t.git(t.dir, ['status', '--porcelain', '--untracked-files=all']).out.trim();
   for (let round = 0; round < maxRounds; round++) {
     const step = `produce-${round}`;
     if (t.overCap(step)) return { stop: 'beklemede' };
@@ -117,7 +122,7 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
       feedback ? P.section('failures', feedback) : '',
       P.section('repo_map', t.map()),
     ].filter(Boolean).join('\n\n');
-    const full = assemblePrompt({ stepTemplate: round === 0 ? P.PRODUCE : P.FIX, skills, context });
+    const full = `${assemblePrompt({ stepTemplate: round === 0 ? P.PRODUCE : P.FIX, skills, context })}${round === 0 && begun ? `\n\n${TAKEOVER}` : ''}`;
     const next = round > 0 ? `${P.FIX}\n\n${P.section('failures', feedback)}\n` : undefined;
     const r = await t.produceCall(step, full, next);
     if (!r.ok) break;
@@ -156,7 +161,21 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
     // Whole failure text (gate summary and diagnostics), without timings, so a fixed first error
     // followed by a different one is not mistaken for a repeat.
     const signature = c.failures.map((f) => f.replace(/\d+(\.\d+)?\s*m?s\b|duration_ms[^\n]*/g, '').trim()).sort().join('\n|\n');
-    if (signature === lastFailure || (diff === lastDiff && !verdict)) {
+    const repeated = signature === lastFailure || (diff === lastDiff && !verdict);
+    // Out of rounds with a new failure each time: the plan may be the reason then too.
+    if (repeated || round + 1 === maxRounds) {
+      const answer = askedPlan ? undefined : await askThePlan(t, c.failures);
+      askedPlan = true;
+      if (answer === 'plan') return { stop: 'beklemede' };
+      if (answer) {
+        feedback = c.failures.join('\n\n') + answer.hint;
+        lastFailure = '';
+        lastDiff = '';
+        maxRounds = Math.max(maxRounds, round + 2);
+        continue;
+      }
+    }
+    if (repeated) {
       t.log(step, false, 'the same check failed twice in a row; stopping instead of another round');
       t.ask(`the same failure repeated after a fix round: ${c.failures[0].split('\n')[0]}; is the test wrong or the request unclear?`);
       return { stop: 'beklemede' };

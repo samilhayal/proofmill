@@ -163,7 +163,7 @@ test('m1: the same failure twice stops the fix rounds and asks the owner', async
     produce: (c) => { write(c.cwd, 'slug.mjs', "export const slug = (s) => s.trim();\n"); return { text: 'done' }; },
   });
   assert.equal(report.status, 'beklemede');
-  assert.deepEqual(calls, ['acceptance', 'produce-0', 'produce-1']);
+  assert.deepEqual(calls, ['acceptance', 'produce-0', 'produce-1', 'plan-return']);
   assert.ok(report.asks.some((a) => /same failure repeated/.test(a)));
 });
 

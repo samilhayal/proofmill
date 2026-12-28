@@ -28,6 +28,12 @@ export const ACCEPTANCE = `Write acceptance tests for the request below, from th
 - Return files only inside your JSON answer. Do not create, edit or run any file: the engine
   writes and runs them. Your whole reply is the JSON object, nothing else.`;
 
+/** Added when the task names rules of the plan. */
+export const RULE_TAGS = `<request> lists numbered rules of the plan. Every rule needs at least one visible test (or robot
+flow, if you write flows) that checks it and carries its number in its own name, not only in a group's
+name: "K3: an empty title is refused". One test may carry two numbers only if it checks both.
+A number on a test that does not check its rule is a wrong test. Rules that cannot be tested here need none.`;
+
 export const REPRO_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
@@ -57,6 +63,9 @@ export const PRODUCE = `Make the change described in <request>. Work only inside
   commands built from values, and similar known holes.
 - Do not add a dependency unless the request needs it; the engine checks every new package.
 - Handle errors explicitly; do not swallow them.
+- <decisions> and <earlier_decisions>, if there, hold for the whole project: use the same names and
+  shapes. If you had to choose one that later parts must follow, end your report with a line for each
+  (at most 5): DECISION: <the name or shape, and what it is for>
 - Start from the files in <context>; do not search the whole repository.
 - <parallel_work>, if there, is what other workers are building right now: do not build it or touch
   its files. <seen_before>, if there, lists mistakes that already cost a round here.
@@ -166,6 +175,24 @@ export const REBUT_SCHEMA: JsonSchema = {
     additionalProperties: false,
   } } },
   required: ['verdicts'],
+  additionalProperties: false,
+};
+
+export const DIAGNOSE = `A worker tried to do <request> and its change (<diff>) keeps failing the checks in <failures>. You
+did not write it. Find out which one is wrong, following the failing case step by step:
+- code: the request is clear and the test follows from it; the change does it wrong.
+- request: it is unclear, contradicts itself, <decisions> or the project, or asks for something impossible.
+- test: the locked test asks for something <request> does not say, or contradicts it.
+Choose request or test only when no correct code could pass, or when two readings are equally possible.
+- where: the sentence, test or file it is about. problem: what is wrong there, in one or two sentences.
+- suggestion: for code, what to change; otherwise the exact sentence the plan should say instead.
+- who_decides: "owner" only for taste, money, accounts, legal or scope; everything else is "planner".
+- For request and test, write problem and suggestion in Turkish. Your whole reply is the JSON object.`;
+
+export const DIAGNOSE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { cause: { enum: ['code', 'request', 'test'] }, where: { type: 'string' }, problem: { type: 'string' }, who_decides: { enum: ['planner', 'owner'] }, suggestion: { type: 'string' } },
+  required: ['cause', 'where', 'problem', 'who_decides', 'suggestion'],
   additionalProperties: false,
 };
 

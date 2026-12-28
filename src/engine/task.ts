@@ -14,7 +14,11 @@
 //   → producer-blind review of the full change from the original base → serious findings need a
 //     failing test to count as proven → one fix round → verified on the fix state, hidden tests rerun
 //   → final verification of every gate in a clean checkout of the exact commit, clean task tree
+//   → every rule of the plan the task names must have a passing test that carries its number
 //   → local branch proofmill/task-N and a report. Nothing is pushed or merged.
+//
+// After each stage the task's state is saved (checkpoint.ts): a run that was cut off, or stopped by a
+// limit, goes on from the last finished stage with `resumeTask`.
 //
 // Every model call goes through a Dispatcher (policy roles, budget, Claude guard). Anything not
 // verified ends as "dogrulanmadi" or, when only the owner can decide, "beklemede"; never "tamamlandi".
@@ -24,21 +28,25 @@
 // summary. Both need the gate sandbox (§16a).
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { MODE_BUDGET, TASK_BUDGET, VERIFY_RESERVE } from '../budget/budget.ts';
 import { baselineOf } from '../gates/baseline.ts';
 import { loadGates, runGate } from '../gates/gates.ts';
 import { findingsOf, type FindingRow } from '../review/findings.ts';
 import type { Risk, TaskStatus } from '../store/db.ts';
-import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree } from '../worktree/worktree.ts';
+import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree, resolveCommit, worktreesDir } from '../worktree/worktree.ts';
 import { finalVerify } from './stages/final.ts';
 import { hiddenStage } from './stages/hidden.ts';
 import { produce } from './stages/produce.ts';
 import { reviewStage } from './stages/review.ts';
 import { readSettings, settingsPath } from '../setup/settings.ts';
 import { testsFirst } from './stages/tests-first.ts';
-import { makeGit, TaskRun } from './task-run.ts';
+import { beat, claimCheckpoint, dropCheckpoint, openCheckpoint, saveCheckpoint, STAGES, type Stage, type TaskCheckpoint } from './checkpoint.ts';
+import { decisionsCut, decisionsSection, pickRules, withRules } from './rules.ts';
+import { loadHidden } from '../tests/hidden.ts';
+import { makeGit, publishBranch, TaskRun, type Checked } from './task-run.ts';
 import { TaskError, type TaskOptions, type TaskReport } from './task-types.ts';
 
 export { riskOfChange, TaskError, type Mode, type StepLog, type TaskOptions, type TaskReport } from './task-types.ts';
@@ -59,8 +67,93 @@ export async function runTask(o: TaskOptions): Promise<TaskReport> {
   const taskBudget = o.mode === 'quick' ? MODE_BUDGET.quickFix : TASK_BUDGET[risk];
   const runId = store.createRun({ mode: o.mode, title: o.request.slice(0, 80), budgetCalls: o.mode === 'feature' ? MODE_BUDGET.feature : taskBudget });
   const taskId = store.createTask({ runId, title: o.request.slice(0, 80), risk, budgetCalls: taskBudget, verifyReserve: VERIFY_RESERVE[risk] });
-  const t = new TaskRun(o, { taskId, runId }, risk);
+  const { mode, request, size, ui, alongside, earlier, rules, by } = o;
+  const cp: TaskCheckpoint = { stage: 'start', base: resolveCommit(o.repo, o.base), tree: `task-${taskId}`, options: { mode, request, risk, size, ui, alongside, earlier, rules, by } };
+  openCheckpoint(store, 'task', taskId, cp);
   store.setTaskStatus(taskId, 'running');
+  o.onTask?.(taskId);
+  return work(new TaskRun(o, { taskId, runId }, risk), cp);
+}
+
+/** Goes on with a task that was cut off or stopped by a limit, after its last finished stage. */
+export async function resumeTask(o: Pick<TaskOptions, 'repo' | 'dispatcher' | 'store' | 'gates' | 'fetch' | 'keepWorktree' | 'onDone'> & { taskId: number }): Promise<TaskReport> {
+  assertAllowedProject(o.repo);
+  const { store, taskId } = o;
+  const cp = claimCheckpoint(store, 'task', taskId);
+  const row = store.task(taskId);
+  const t = new TaskRun({ ...cp.options, base: cp.base, repo: o.repo, dispatcher: o.dispatcher, store, gates: o.gates, fetch: o.fetch, keepWorktree: o.keepWorktree, onDone: o.onDone }, { taskId, runId: row.run_id }, cp.options.risk ?? row.risk);
+  t.risk = row.risk; // what the change raised it to
+  const git = makeGit(ensureNoPushHooks(o.repo));
+  const left = path.join(worktreesDir(o.repo), cp.tree);
+  let note = '';
+  if (existsSync(left)) {
+    let safe = true;
+    if (!cp.bare) try {
+      const lock = fullPath(left, git(left, ['rev-parse', '--git-path', 'index.lock']).out.trim());
+      rmSync(lock, { force: true }); // its process is gone
+      git(left, ['add', '-A']);
+      const tree = git(left, ['write-tree']).out.trim();
+      cp.partial = git(left, ['commit-tree', tree, '-p', 'HEAD', '-m', `proofmill: task ${taskId} unfinished work`]).out.trim();
+    } catch (e) {
+      safe = false;
+      note = `; its unfinished files could not be taken over and stay in ${left} (${(e as Error).message.split('\n')[0]})`;
+    }
+    // Kept in a commit from here on, whatever happens to the folder.
+    if (cp.partial) git(o.repo, ['update-ref', `refs/proofmill/task-${taskId}-left`, cp.partial]);
+    if (safe) {
+      cp.bare = true;
+      saveCheckpoint(store, 'task', taskId, cp); // before the folder goes: a cut here must not lose the way to the files
+      try {
+        removeWorktree({ dir: left, base: cp.base, repo: o.repo });
+      } catch {
+        note += '; the old work folder is still in use and stays';
+      }
+    }
+  }
+  cp.tree = `task-${taskId}-${Date.now().toString(36)}`;
+  const why = cp.paused ?? 'the run was cut off';
+  cp.paused = undefined;
+  cp.bare = true;
+  saveCheckpoint(store, 'task', taskId, cp);
+  store.setTaskStatus(taskId, 'running');
+  return work(t, cp, `goes on after "${cp.stage}" (${why})${note}`);
+}
+
+const fullPath = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, p));
+const hashOf = (files: Record<string, string>) => createHash('sha256').update(JSON.stringify(Object.entries(files).sort())).digest('hex');
+
+/** The state after a finished stage, put back into a fresh copy that stands at the task's base. */
+function restore(t: TaskRun, cp: TaskCheckpoint): void {
+  const s = cp.state!;
+  Object.assign(t, { head: s.head, testsCommit: s.testsCommit, acceptance: s.acceptance, minExecuted: s.minExecuted, rootCause: s.rootCause, reproNames: s.reproNames, lock: s.lock, testFamily: s.testFamily, signals: s.signals, proven: s.proven });
+  t.proofPassed = new Set(s.proofPassed);
+  t.refuted = new Map(s.refuted);
+  t.git(t.dir, ['reset', '--hard', '-q', s.head]);
+  t.hidden = loadHidden(t.o.repo, t.taskId);
+  if (hashOf(t.hidden) !== s.hiddenHash) throw new TaskError('the hidden tests of this task are gone or changed; it cannot go on, start it again');
+  t.testSources = [...t.acceptance.map((f) => t.readTest(f)), ...Object.values(t.hidden)];
+  if (t.testFamily === t.producer.family && !s.report.oneFamily) throw new TaskError(`the tests were written by ${t.testFamily}, which may not write the code too; go on with another writer (--by)`);
+  // Files a worker left half done. After the other stages what lies there is not the producer's.
+  if (cp.partial && (cp.stage === 'tests' || cp.stage === 'proven')) t.git(t.dir, ['read-tree', '--reset', '-u', cp.partial]);
+}
+
+async function work(t: TaskRun, cp: TaskCheckpoint, resumed?: string): Promise<TaskReport> {
+  const { o, store, taskId } = t;
+  const { request } = o;
+  if (cp.state) t.report = { ...t.report, ...structuredClone(cp.state.report) };
+  if (resumed) t.log('resume', true, resumed);
+  const still = beat(store, 'task', taskId);
+  t.save = (stage: Stage) => {
+    cp.stage = stage;
+    cp.partial = undefined;
+    cp.state = {
+      head: t.head, testsCommit: t.testsCommit, acceptance: t.acceptance, minExecuted: t.minExecuted, rootCause: t.rootCause, reproNames: t.reproNames, lock: t.lock,
+      hiddenHash: hashOf(t.hidden), testFamily: t.testFamily, signals: t.signals, proofPassed: [...t.proofPassed], refuted: [...t.refuted], proven: t.proven,
+      report: { steps: t.report.steps, asks: t.report.asks, oneFamily: t.report.oneFamily, decisions: t.report.decisions },
+    };
+    if (!saveCheckpoint(store, 'task', taskId, cp)) throw new TaskError('this task was closed or taken over by another run');
+    t.git(o.repo, ['update-ref', `refs/proofmill/task-${taskId}`, t.head]); // git must not clean the commit away
+  };
   let hasWorktree = false;
   let opened = false; // worktree and git both ready
 
@@ -77,8 +170,12 @@ export async function runTask(o: TaskOptions): Promise<TaskReport> {
           t.head = t.commit(`proofmill: task ${taskId} partial (${status})`); // kept for inspection only
         }
         if (t.head && t.head !== t.wt.base) {
-          const branch = `proofmill/task-${taskId}`;
-          t.git(t.wt.dir, ['branch', '-f', branch, t.head]);
+          let branch = `proofmill/task-${taskId}`;
+          const tip = t.git(o.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], [0, 1]).out.trim();
+          if ((resumed && tip && tip !== cp.tip) || !publishBranch(t.git, o.repo, branch, t.head, tip)) {
+            branch += `-${Date.now().toString(36)}`; // the owner worked on it meanwhile
+            if (!publishBranch(t.git, o.repo, branch, t.head, '')) throw new TaskError(`${branch} could not be written`);
+          }
           t.report.branch = branch;
           t.report.commit = t.head;
         }
@@ -94,20 +191,50 @@ export async function runTask(o: TaskOptions): Promise<TaskReport> {
     t.report.risk = t.risk;
     // An abandoned task (proofmill tasks --abandon) keeps its status; this worker does not overwrite it.
     if (!store.finishTask(taskId, status)) t.log('status', false, `task was abandoned while running; result ${status} not recorded`);
+    if (status === 'tamamlandi') o.onDone?.(t.report); // whoever ordered it notes the commit before the record goes
+    keepOrClose(status);
     t.report.findings = findingsOf(store, taskId).map((f: FindingRow) => ({ id: f.id, severity: f.severity, status: f.status, claim: f.claim }));
     t.report.spend = store.spendOf(taskId);
     t.report.reportFile = writeReport(o.repo, t.report, o.request);
     return t.report;
   };
 
+  /** A task stopped by a limit keeps its record for `devam`; a finished one needs it no more. */
+  const keepOrClose = (status: TaskStatus): void => {
+    try {
+      if (resumed && cp.bare) {
+        // It never got back to where it was (no account, another writer needed): nothing is lost, try again later.
+        cp.tip = t.report.commit ?? cp.tip;
+        cp.paused = t.report.steps.at(-1)?.note.split('\n')[0] ?? 'could not go on';
+        if (saveCheckpoint(store, 'task', taskId, cp, { release: true })) t.report.paused = cp.paused;
+        return;
+      }
+      if (t.cutBy && (status === 'basarisiz' || status === 'dogrulanmadi') && store.task(taskId).status === status) {
+        cp.paused = t.cutBy;
+        cp.tip = t.report.commit ?? cp.tip;
+        if (t.report.commit && t.report.commit !== cp.state?.head) cp.partial = t.report.commit;
+        if (saveCheckpoint(store, 'task', taskId, cp, { release: true })) t.report.paused = t.cutBy;
+        return;
+      }
+      if (dropCheckpoint(store, 'task', taskId, { own: true }) && opened) for (const ref of ['', '-left']) t.git(o.repo, ['update-ref', '-d', `refs/proofmill/task-${taskId}${ref}`]);
+    } catch (e) {
+      t.log('checkpoint', false, (e as Error).message);
+    }
+  };
+
   try {
-    t.wt = openTaskWorktree(o.repo, { name: `task-${taskId}`, base: o.base });
+    t.wt = openTaskWorktree(o.repo, { name: cp.tree, base: cp.base });
     hasWorktree = true;
     t.head = t.wt.base;
     t.git = makeGit(ensureNoPushHooks(o.repo));
     opened = true;
     t.dir = t.wt.dir;
     linkNodeModules(t.wt);
+    t.rules = pickRules(t.dir, o.rules ?? []);
+    t.o = { ...o, request: withRules(request, t.rules) };
+    t.decisions = decisionsSection(t.dir);
+    const cut = decisionsCut(t.dir);
+    if (cut) t.log('decisions', false, `the decisions file is too long: its last ${cut} characters reach no worker`);
     t.gates = o.gates ?? loadGates(t.dir);
     const testGate = t.gates.find((g) => g.kind === 'test');
     if (!testGate) throw new TaskError('no test gate found (proofmill.gates.json or a package.json test script)');
@@ -120,17 +247,49 @@ export async function runTask(o: TaskOptions): Promise<TaskReport> {
     t.log('baseline', true, `test: ${t.baseline.ok ? 'green' : `red (${t.baseline.failedNames?.length ?? "?"} failing before the task)`}`);
     const oldRed = t.gates.filter((g) => g !== testGate && !t.baseRuns.get(g.name)?.ok).map((g) => g.name);
     if (oldRed.length) t.log('baseline', false, `already red before the task: ${oldRed.join(', ')}; any different failure there blocks the task`);
-    t.producer = await t.healthyProducer();
+    t.producer = await t.healthyProducer(cp.state?.report.oneFamily ? undefined : cp.state?.testFamily);
+    if (cp.state) restore(t, cp);
+    cp.bare = undefined;
+    if (resumed && !saveCheckpoint(store, 'task', taskId, cp)) throw new TaskError('this task was closed or taken over by another run');
 
     // ── Stages: each returns a final status to stop, or goes on ──
-    let stop = await testsFirst(t);
-    if (stop) return await finish(stop);
-    const p = await produce(t);
-    if ('stop' in p) return await finish(p.stop ?? 'dogrulanmadi');
-    const h = await hiddenStage(t, p.produced);
-    if ('stop' in h) return await finish(h.stop ?? 'dogrulanmadi');
-    stop = await reviewStage(t, h.produced);
-    if (stop) return await finish(stop);
+    // Read once: a stage below saves its own mark, and that must not skip the ones after it.
+    const from = STAGES.indexOf(cp.stage);
+    const has = (s: Stage) => from >= STAGES.indexOf(s);
+    let stop;
+    if (!has('tests')) {
+      stop = await testsFirst(t);
+      if (stop) return await finish(stop);
+      t.save('tests');
+    }
+    if (!has('reviewed')) {
+      let produced: Checked | undefined;
+      if (!has('produced')) {
+        const p = await produce(t);
+        if ('stop' in p) return await finish(p.stop ?? 'dogrulanmadi');
+        produced = p.produced;
+        t.save('produced');
+      } else if (!has('proven')) {
+        // Nothing is taken from the record: the checks run again on the commit it names.
+        produced = await t.check(t.testsCommit);
+        if (produced.tampered.length) return await finish(t.onTamper('resume', produced) ?? 'beklemede');
+        t.ask(...produced.asks);
+        if (!produced.ok) {
+          t.log('resume', false, `the saved work no longer passes: ${produced.failures[0].split('\n')[0]}`);
+          return await finish('dogrulanmadi');
+        }
+        forgetCutReview(t);
+      }
+      if (produced) {
+        const h = await hiddenStage(t, produced);
+        if ('stop' in h) return await finish(h.stop ?? 'dogrulanmadi');
+        produced = h.produced;
+        t.save('produced');
+      }
+      stop = await reviewStage(t, produced);
+      if (stop) return await finish(stop);
+      t.save('reviewed');
+    }
     stop = await finalVerify(t);
     if (stop) return await finish(stop);
     return await finish(t.report.asks.length ? 'beklemede' : 'tamamlandi');
@@ -138,8 +297,18 @@ export async function runTask(o: TaskOptions): Promise<TaskReport> {
     t.log('engine', false, (err as Error).message);
     return await finish('basarisiz');
   } finally {
+    still();
     if (hasWorktree && !o.keepWorktree) removeWorktree(t.wt);
   }
+}
+
+/**
+ * A review cut in the middle runs again from the start, so its open findings would count twice. One
+ * that a test had already proven stays and blocks: the new review may not come across it.
+ */
+function forgetCutReview(t: TaskRun): void {
+  t.store.db.prepare("DELETE FROM findings WHERE task_id = ? AND status = 'tespit'").run(t.taskId);
+  for (const f of findingsOf(t.store, t.taskId).filter((x) => x.status === 'kanitlandi')) t.ask(`before the run was cut off a test proved finding #${f.id} (${f.file ?? '?'}:${f.line ?? '?'}): ${f.claim}; it was not fixed`);
 }
 
 const k = (n: number) => `${(n / 1000).toFixed(1)}k`;
@@ -160,6 +329,9 @@ function writeReport(repo: string, r: TaskReport, request: string): string {
     ...r.steps.map((s) => `- ${s.ok ? '✓' : '✗'} ${s.step}: ${s.note.split('\n')[0]}`),
   ];
   if (r.oneFamily) lines.push('', 'Not: tek üyelik kullanıldı. Kodu yazan ve denetleyen aynı ailenin ayrı oturumları; iki farklı ailenin baktığı bir işten daha zayıf bir denetimdir.');
+  if (r.replan) lines.push('', '## Plana dönüyor', `${r.replan.cause === 'test' ? 'Kilitli test yanlış' : 'Şartname yanlış ya da belirsiz'} (${r.replan.owner ? 'kullanıcı karar verir' : 'planı yazan düzeltir'}). ${r.replan.where}: ${r.replan.problem}`, `Öneri: ${r.replan.suggestion}`);
+  if (r.paused) lines.push('', '## Yarıda kaldı', `Sınır ya da bekleme yüzünden durdu: ${r.paused}`, `Sürdür: devam --repo "${repo}" --task ${r.taskId}`);
+  if (r.decisions?.length) lines.push('', '## Yazanın verdiği kararlar (uygunsa docs/proofmill/kararlar.md dosyasına ekle)', ...r.decisions.map((d) => `- ${d}`));
   if (r.asks.length) lines.push('', '## Senin kararın', ...r.asks.map((a) => `- ${a}`));
   if (r.findings.length) lines.push('', '## Bulgular', ...r.findings.map((f) => `- #${f.id} [${f.severity}] ${f.status}: ${f.claim}`));
   if (r.spend?.length) {
