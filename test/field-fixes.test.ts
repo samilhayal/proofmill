@@ -1,4 +1,5 @@
 // Fixes for the first real task (2026-12-28) and the two outside reviews. No model is called.
+import './fake-clis.ts';
 import { PolicyError } from '../src/router/policy.ts';
 import './own-settings.ts';
 import { test } from 'node:test';

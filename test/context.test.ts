@@ -1,6 +1,7 @@
 // Context layer: repo map, tool-less review prompt, token alarm, CLI isolation.
 // No model is called.
 
+import './fake-clis.ts';
 import './own-settings.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -4,7 +4,8 @@
 // No model is called. Playwright comes from the project; the browser is the installed Chrome or Edge.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -147,7 +148,8 @@ async function startApp(repo: string, c: PlayConfig): Promise<App> {
     return { origin: `http://127.0.0.1:${port}`, stop: () => { server.closeAllConnections(); server.close(); } };
   }
   const inv = resolveInvocation(c.start!.cmd, c.start!.args.map((a) => a.replaceAll('{port}', String(port))));
-  const child: ChildProcess = spawn(inv.file, inv.args, { cwd: repo, shell: inv.shell, windowsHide: true, detached: process.platform !== 'win32', env: { ...process.env, PORT: String(port), BROWSER: 'none' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const mark = randomUUID();
+  const child: ChildProcess = spawn(inv.file, inv.args, { cwd: repo, shell: inv.shell, windowsHide: true, detached: process.platform !== 'win32', env: { ...process.env, PORT: String(port), BROWSER: 'none', PROOFMILL_PLAY: mark }, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   let gone: string | undefined;
   const hear = (d: Buffer) => { said = (said + d.toString()).slice(-4_000); };
@@ -159,7 +161,17 @@ async function startApp(repo: string, c: PlayConfig): Promise<App> {
   const stop = () => {
     if (!child.pid) return;
     // The dev server is often a grandchild (npm → node): end the tree this function started.
-    if (process.platform !== 'win32') { try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already gone */ } return; }
+    if (process.platform !== 'win32') {
+      try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already gone */ }
+      if (process.platform !== 'linux' || !existsSync('/proc/self/environ')) return;
+      // A server that left the group still carries this run's mark in its environment.
+      for (const pid of readdirSync('/proc').filter((p) => /^\d+$/.test(p) && Number(p) !== process.pid)) {
+        try {
+          if (readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`PROOFMILL_PLAY=${mark}`)) process.kill(Number(pid), 'SIGTERM');
+        } catch { /* gone, or somebody else's */ }
+      }
+      return;
+    }
     const end = (pid: number) => spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
     if (child.exitCode === null) { end(child.pid); return; }
     // The launcher ended and left its children: Windows still names it as their parent. The start
