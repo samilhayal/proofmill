@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { lessons, noteFailures, ruleOf } from '../src/engine/lessons.ts';
-import { clash, readParts, runTeam, type Part, type TeamReport } from '../src/engine/team.ts';
+import { chainWarnings, clash, heldBy, readParts, runTeam, type Part, type TeamReport } from '../src/engine/team.ts';
 import type { Dispatcher, Worker, WorkerCall } from '../src/engine/dispatch.ts';
 import { mergeFlows } from '../src/play/flows.ts';
 import { Store } from '../src/store/db.ts';
@@ -108,6 +108,28 @@ test('a real conflict stays on its own branch; what waited for it does not start
       assert.match(readFileSync(r.file, 'utf8'), new RegExp(`--base ${r.branch} --only b,c`));
     }
   });
+});
+
+test('a stuck part holds only what needs it; the rest is built, and the report asks once with what waits', async () => {
+  await team([{ id: 'x', request: 'x.txt bir' }, { id: 'a', request: 'x.txt iki' }, { id: 'b', request: 'b.txt b', after: ['a'] }, { id: 'c', request: 'c.txt c', after: ['b'] }, { id: 'd', request: 'd.txt d' }, { id: 'e', request: 'e.txt e', after: ['d'] }], {
+    parallel: 1, onProduce: (call) => (call.prompt.includes('<request>\nx.txt iki') ? { text: 'nothing' } : undefined),
+  }, (r, x) => {
+    const s = states(r);
+    assert.deepEqual([s.x, s.b, s.c, s.d, s.e], ['birlesti', 'baslamadi', 'baslamadi', 'birlesti', 'birlesti'], x.said.join('\n'));
+    assert.deepEqual(r.stuck.map((k) => [k.part.id, k.held]), [['a', ['b', 'c']]]);
+    const report = readFileSync(r.file, 'utf8');
+    assert.match(report, /## Karar bekleyen[^\n]*\n- a: .* bunu bekleyenler: b, c\n/);
+    assert.equal(report.match(/bunu bekleyenler/g)!.length, 1);
+  });
+});
+
+test('a chain that one part can stop is said before work starts; parts that stand alone say nothing', () => {
+  const chain = (...a: [string, string[]?][]): Part[] => a.map(([id, after]) => ({ id, request: 'x', after }));
+  const night = chain(['a'], ['b', ['a']], ['c', ['b']], ['d', ['c']]);
+  assert.deepEqual(heldBy(night, 'a'), ['b', 'c', 'd']);
+  assert.match(chainWarnings(night).join('\n'), /! a takılırsa 3 parça başlamaz: b, c, d/);
+  assert.deepEqual(chainWarnings(chain(['a'], ['b', ['a']], ['c'], ['d'])), []);
+  assert.deepEqual(chainWarnings(chain(['a'], ['b', ['a']])), []);
 });
 
 test('two parts that each work but break together: the second is left out', async () => {

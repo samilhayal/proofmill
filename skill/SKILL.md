@@ -110,6 +110,11 @@ Resim ve yazı bu seçime göre `uret` ile yapılır, elle model çağırma: `ur
    ```
    `files` parçanın değiştireceği yerler: aynı yeri yazan iki parça sırayla çalışır. Arka planda `ekip --repo D` başlat (sırayla yürütür); her parça
    ayrı kopyada yazılır, denetlenir ve ekip dalına eklenir, her eklemede bütün denemeler yeniden koşar.
+   **`after` yalnız gerçek ihtiyaçtır:** öteki parçanın kodu olmadan yazılamıyorsa koy. Sıra için koyma, liste sırası zaten korunur. Ortak tipler
+   iskelette durursa çoğu parça ötekini beklemez: ekran sahte veriyle, sunucu kendi testiyle yazılır. Başlatmadan `ekip --repo D --dry`;
+   "takılırsa … başlamaz" diyorsa o bağların her birini yeniden düşün, gereksizini sil.
+   Takılan parça yalnız onu bekleyenleri durdurur. Ekip bitince "Karar bekleyen" bölümünü oku: teknik olanı kendin çöz; kullanıcıya kalan
+   varsa hepsini **tek mesajda, şıklı** sor ve neyin beklediğini söyle. Ekip sürerken soru sorma.
    `cakisti` ya da `birlikte-bozuk` kalan parçayı sen çöz; rapordaki `--base … --only …` komutu yalnız kalanları sürdürür.
 5. **Sonuç.** Yalnız raporu oku (`report:` satırı). `tamamlandi`: `deliver --repo D --task N` (ekipte `--team N`). Anlaşmadaki `Teslim:` satırını okur, birleşmiş
    hâli yeniden dener ve birleştirir ya da gönderir; elle birleştirme ve gönderme yapma. Teslim etmediyse nedenini aynen aktar, zorlama.

@@ -55,7 +55,7 @@ The two serious faults: a player could post the same result twice, and sound kep
 
 What went wrong:
 
-- The first task used 2.4 times its token cap and stopped the rest of the team; the chat finished what the engine had not verified.
+- The first task used 2.4 times its token cap and stopped the rest of the team, because all six had been chained one after another; the chat finished what the engine had not verified.
 - Every test passed, yet the owner saw at first sight that letters were too small and pictures sat badly on a phone.
 - A later screen change made outside the engine cut off a picture, and no test noticed. The robot's layout check and `check` were added because of it.
 - Most of the later work was texts and pictures, which the engine could not make then.
@@ -276,6 +276,10 @@ Write `docs/proofmill/parcalar.json` and run `node src/cli.ts team --repo <proje
 Give each part its rules: `"rules": ["K1", "K2"]`. A team is not done while a rule of the plan has no passing test.
 
 Required: `id` (lowercase letters, digits, `-`) and `request`. Optional: `mode`, `risk`, `size`, `ui`, `after`, `files`, `rules`. At most 20 parts.
+
+Use `after` only when a part cannot be written without the other one's code; the order of the list is kept anyway. A part that gets stuck stops
+only what waits for it, directly or through another part, and the report lists every open question once with the parts it holds back.
+`team --dry` warns when one part could stop half of the others.
 Use `--parallel 2` only for parts whose files, data and screens are truly separate.
 
 ### Handing the work over

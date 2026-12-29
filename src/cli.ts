@@ -25,7 +25,7 @@ import { deliver } from './engine/deliver.ts';
 import { decisionsSection, passedNames, planRules, RULE_ID, rulesIn, rulesWithoutTest } from './engine/rules.ts';
 import { TEST_FILE } from './review/scans.ts';
 import { firstNames } from './words.ts';
-import { readParts, resumeTeam, runTeam, type TeamReport } from './engine/team.ts';
+import { chainWarnings, readParts, resumeTeam, runTeam, type TeamReport } from './engine/team.ts';
 import { assertAllowedProject, resumeTask, runTask, TaskError, type Mode, type TaskReport } from './engine/task.ts';
 import { Store, type Risk } from './store/db.ts';
 import { CALL_TIMEOUT_MS, localMidnightUtc, MODE_BUDGET, TASK_BUDGET, TASK_TOKEN_CAP } from './router/budget.ts';
@@ -264,6 +264,7 @@ function showTask(report: TaskReport): void {
 
 function showTeam(r: TeamReport): void {
   console.log(`\n${r.parts.filter((p) => p.ok).length}/${r.parts.length} parça birleşti${r.branch ? ` — branch ${r.branch}` : ''}`);
+  for (const { part, held } of r.stuck) console.log(`? ${part.id}: ${part.note}${held.length ? ` (bekleyen: ${held.join(', ')})` : ''}`);
   if (r.untested.length) console.log(`✗ denemesi olmayan kural: ${r.untested.join(', ')}; iş bitmiş sayılmaz`);
   console.log(`report: ${r.file}`);
   if (!r.ok) process.exitCode = 1;
@@ -505,6 +506,7 @@ async function cmdTeam(args: string[]): Promise<void> {
         const w = dispatcher.pick(`produce_${p.risk ?? 'medium'}`);
         console.log(`  ${p.id.padEnd(16)} ${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}${p.after?.length ? ` · önce: ${p.after.join(', ')}` : ''}`);
       }
+      chainWarnings(parts).forEach((l) => console.log(l));
       console.log(`aynı anda en çok ${parallel} işçi\ndry run: no model called`);
       return;
     }

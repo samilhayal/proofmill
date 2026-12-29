@@ -46,6 +46,29 @@ export function clash(a: Part, b: Part): boolean {
   return (a.files ?? []).map(place).some((x) => (b.files ?? []).map(place).some((y) => x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
 }
 
+/** Everything that waits for part `id`, directly or through another part, in the order of the list. */
+export function heldBy(parts: Part[], id: string): string[] {
+  const held = new Set([id]);
+  for (let n = 0; n !== held.size;) {
+    n = held.size;
+    for (const p of parts) if (p.after?.some((a) => held.has(a))) held.add(p.id);
+  }
+  return parts.filter((p) => p.id !== id && held.has(p.id)).map((p) => p.id);
+}
+
+/** Said before anything is paid for: the parts that would stop half of the others or more. */
+export function chainWarnings(parts: Part[]): string[] {
+  const lines = parts.map((p) => ({ id: p.id, held: heldBy(parts, p.id) })).filter((x) => x.held.length >= 2 && x.held.length * 2 >= parts.length - 1)
+    .map((x) => `! ${x.id} takılırsa ${x.held.length} parça başlamaz: ${x.held.join(', ')}`);
+  return lines.length ? [...lines, '  Sıra için "after" gerekmez, liste sırası korunur. Yalnız öteki parçanın kodu olmadan yazılamayan parçada bırak.'] : [];
+}
+
+/** The parts that really stopped, each with what waits for it; a part that never started is not one. */
+export function stuckParts(parts: Part[], results: PartResult[]): { part: PartResult; held: string[] }[] {
+  const idle = new Set(results.filter((r) => r.state === 'baslamadi').map((r) => r.id));
+  return results.filter((r) => !r.ok && !idle.has(r.id)).map((part) => ({ part, held: heldBy(parts, part.id).filter((id) => idle.has(id)) }));
+}
+
 export interface PartResult {
   id: string;
   ok: boolean;
@@ -106,6 +129,8 @@ export interface TeamOptions {
 export interface TeamReport {
   ok: boolean;
   parts: PartResult[];
+  /** What has to be settled, and which parts wait for it. */
+  stuck: { part: PartResult; held: string[] }[];
   branch?: string;
   /** Rules of the plan no passing test carries on the joined branch: the app is not done while there are any. */
   untested: string[];
@@ -248,6 +273,7 @@ async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<
       say(`${r.ok ? '✓' : '✗'} ${r.id}: ${r.state} — ${r.note} (${done.size}/${parts.length})`);
     };
     let waiting = parts.filter((p) => !done.has(p.id));
+    chainWarnings(waiting).forEach((l) => say(l));
     while (waiting.length || running.size) {
       for (const p of waiting) {
         const after = (p.after ?? []).filter((a) => parts.some((x) => x.id === a));
@@ -274,17 +300,18 @@ async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<
       const order: Risk[] = ['low', 'medium', 'high'];
       o.store.markVerified('ekip', runId, head, cp.base, order[Math.max(0, ...results.map((r) => order.indexOf(r.task?.risk ?? 'high')))]);
     }
-    const file = writeTeamReport(o.repo, runId, results, untested, paused, joined ? branch : undefined);
+    const stuck = stuckParts(parts, results);
+    const file = writeTeamReport(o.repo, runId, results, stuck, untested, paused, joined ? branch : undefined);
     if (paused) saveCheckpoint(o.store, 'ekip', runId, cp, { release: true });
     else dropCheckpoint(o.store, 'ekip', runId, { own: true });
-    return { ok, parts: results, untested: untested.map((r) => r.id), ...(joined ? { branch } : {}), file };
+    return { ok, parts: results, stuck, untested: untested.map((r) => r.id), ...(joined ? { branch } : {}), file };
   } finally {
     still();
     removeWorktree(wt);
   }
 }
 
-function writeTeamReport(repo: string, id: number, parts: PartResult[], untested: PlanRule[], paused: boolean, branch?: string): string {
+function writeTeamReport(repo: string, id: number, parts: PartResult[], stuck: TeamReport['stuck'], untested: PlanRule[], paused: boolean, branch?: string): string {
   const spend = parts.flatMap((p) => p.task?.spend ?? []);
   const k = (n: number) => `${Math.round(n / 1000)}k`;
   const sum = (f: 'input' | 'cached' | 'output') => spend.reduce((n, s) => n + s[f], 0);
@@ -299,6 +326,7 @@ function writeTeamReport(repo: string, id: number, parts: PartResult[], untested
     branch ? `Dal: \`${branch}\`` : 'Hiçbir parça birleşmedi.',
     '',
     ...parts.map((p) => `- ${p.ok ? '✓' : '✗'} ${p.id}: ${p.state} — ${p.note}${p.branch ? ` · dal \`${p.branch}\`` : ''}${p.task?.reportFile ? ` · rapor ${path.basename(p.task.reportFile)}` : ''}`),
+    ...(stuck.length ? ['', '## Karar bekleyen: hepsi tek seferde sorulur', ...stuck.map(({ part, held }) => `- ${part.id}: ${part.note}${held.length ? ` · bunu bekleyenler: ${held.join(', ')}` : ' · başka parçayı bekletmiyor'}`)] : []),
     ...(untested.length ? ['', '## Denemesi olmayan kurallar: iş bitmiş sayılmaz', ...untested.map((r) => `- ${r.id}: ${r.text}`)] : []),
     ...(decisions.length ? ['', '## Yazanların verdiği kararlar (uygunsa docs/proofmill/kararlar.md dosyasına ekle)', ...decisions] : []),
     '',
