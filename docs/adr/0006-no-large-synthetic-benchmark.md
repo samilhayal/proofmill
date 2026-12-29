@@ -4,4 +4,4 @@
 
 **Decision.** We publish the small result with its limits (`bench/RESULTS.md`) and claim no advantage from it. The next measurement is one complete app: time, tokens, faults found after delivery.
 
-**What it costs.** Until then it is not proven that this beats a single model, and the README says so.
+**What it costs.** It is not proven that this beats a single model, and the README says so. The first real app is now recorded there, without a single-model run beside it.

@@ -15,6 +15,7 @@ import { weakerThan } from '../../tests/hidden.ts';
 import { createLock, scanForBypass } from '../../tests/lock.ts';
 import { linkNodeModules, withReadWorktree } from '../../worktree/worktree.ts';
 import { lessons, noteFailures } from '../lessons.ts';
+import { applyEdits, type Edit } from '../../tests/edits.ts';
 import * as P from '../prompts.ts';
 import { TAKEOVER, type Checked, type StageResult, type TaskRun } from '../task-run.ts';
 import { askThePlan } from './replan.ts';
@@ -57,8 +58,12 @@ async function settleDispute(t: TaskRun, claims: string[]): Promise<{ upheld: bo
   const prompt = assemblePrompt({ stepTemplate: P.DISPUTE, context: [P.section('request', t.o.request), P.section('claims', claims.join('\n')), P.section('tests', tests), P.section('repo_map', t.map())].join('\n\n') });
   const { r } = await t.schemaCall('acceptance_tests', () => t.packetCall(prompt, P.DISPUTE_SCHEMA), 'test-dispute', 'produce');
   if (!r.ok) return { upheld: false, reason: 'the claim could not be judged' };
-  const out = r.result.output as { upheld: boolean; reason: string; files: { path: string; content: string }[] };
-  const files = out.files.map((f) => ({ path: f.path.replace(/\\/g, '/'), content: f.content })).filter((f) => t.acceptance.includes(f.path) && f.content !== t.readTest(f.path)
+  const out = r.result.output as { upheld: boolean; reason: string; files: { path: string; content: string }[]; edits?: Edit[] | null };
+  const rel = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '');
+  const edited = [...new Set((out.edits ?? []).map((e) => rel(e.path)))].filter((p) => t.acceptance.includes(p) && claims.some((c) => c.replace(/\\/g, '/').includes(p))).map((p) => ({ path: p, ...applyEdits(t.readTest(p), out.edits!.filter((e) => rel(e.path) === p)) }));
+  const misfit = edited.find((e) => e.missed.length);
+  if (out.upheld && misfit) return { upheld: false, reason: `the correction does not fit ${misfit.path}: ${misfit.missed[0]}` };
+  const files = [...edited.map((e) => ({ path: e.path, content: e.text })), ...out.files.map((f) => ({ path: rel(f.path), content: f.content })).filter((f) => !edited.some((e) => e.path === f.path))].filter((f) => t.acceptance.includes(f.path) && f.content !== t.readTest(f.path)
     && claims.some((c) => c.replace(/\\/g, '/').includes(f.path))); // a test nobody disputed stays as it is
   if (!out.upheld || !files.length) return { upheld: false, reason: said(out.reason) };
 

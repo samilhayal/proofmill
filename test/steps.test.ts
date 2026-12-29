@@ -4,10 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { finish } from '../src/agents/run.ts';
+import { codexAdapter } from '../src/agents/codex.ts';
 import { Store } from '../src/store/db.ts';
 import { Ledger } from '../src/store/ledger.ts';
-import { ideaStep, linkState, lookStep, planCheckStep, publicAddress, publicUrl, researchStep, type StepContext } from '../src/engine/steps.ts';
+import { ideaStep, linkState, lookStep, makeStep, planCheckStep, publicAddress, publicUrl, researchStep, type StepContext } from '../src/engine/steps.ts';
 import { PolicyError } from '../src/router/policy.ts';
 import { policyDispatcher, type Worker, type WorkerCall } from '../src/engine/dispatch.ts';
 import { fakeAdapter } from '../src/agents/fake.ts';
@@ -170,4 +172,38 @@ test('a step call is counted without a task', async () => {
   } finally {
     store.close();
   }
+});
+
+test('make: files are written only when every item came back; nothing is replaced or put outside', async () => {
+  await withStep({ text: { texts: ['bir', 'iki'] }, image: 'done' }, async (c, calls) => {
+    const two = [{ out: 'metin/a.txt', request: 'x' }, { out: 'metin/b.txt', request: 'y' }];
+    const r = await makeStep(c, 'metin', two, { plan: 'PLAN' });
+    assert.equal(r.ok, true, r.lines.join());
+    assert.equal(readFileSync(path.join(c.repo, 'metin/b.txt'), 'utf8'), 'iki\n');
+    assert.match(calls[0].call.prompt, /PLAN/);
+    await assert.rejects(makeStep(c, 'metin', two), /already exists/);
+    const short = await makeStep(c, 'metin', [{ out: 'c.txt', request: 'x' }]);
+    assert.deepEqual([short.ok, existsSync(path.join(c.repo, 'c.txt'))], [false, false]);
+    for (const out of ['../x.png', '.git/x.png', '.GIT/x.png', 'Node_Modules/x.png', 'C:/x.png']) await assert.rejects(makeStep(c, 'gorsel', [{ out, request: 'x' }]), /not allowed/);
+    await assert.rejects(makeStep(c, 'gorsel', [{ out: 'x.jpg', request: 'x' }]), /saved as \.png/);
+    const none = await makeStep(c, 'gorsel', [{ out: 'x.png', request: 'x' }]);
+    assert.match(none.lines[0], /1 istendi, 0 geldi/);
+    assert.equal(calls.at(-1)!.call.draw, true);
+    const dry = await makeStep({ ...c, go: false }, 'gorsel', [{ out: 'x.png', request: 'x' }]);
+    assert.equal(dry.planned.length, 1);
+  });
+});
+
+test('make: pictures the CLI drew into its own folder reach the result', () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'proofmill-draw-'));
+  try {
+    const dir = path.join(home, 'generated_images', 't1');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'a.png'), 'x');
+    const stdout = [{ type: 'thread.started', thread_id: 't1' }, { type: 'item.completed', item: { type: 'agent_message', text: 'done' } }, { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }].map((l) => JSON.stringify(l)).join('\n');
+    const run = { stdout, stderr: '', exitCode: 0, timedOut: false, durationMs: 1 } as Parameters<typeof finish>[2];
+    const call = { prompt: 'x', cwd: home, timeoutMs: 1000, draw: true } as Parameters<typeof finish>[1];
+    assert.deepEqual(finish(codexAdapter('codex', home), call, run).pictures, [path.join(dir, 'a.png')]);
+    assert.equal(finish(codexAdapter('codex', home), { ...call, draw: false }, run).pictures, undefined);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

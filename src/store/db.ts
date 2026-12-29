@@ -251,6 +251,18 @@ export class Store {
     return rows.map((r) => ({ step: r.step_key ?? '?', agent: r.agent_id, input: Math.max(r.i ?? 0, r.c ?? 0), cached: r.c ?? 0, output: r.o ?? 0, estimated: r.e === 1 }));
   }
 
+  /**
+   * What a task has used, as its token cap counts it: a cached token costs about a tenth of a new one,
+   * so it counts a tenth. Claude reports cached tokens beside the input, the others inside it.
+   */
+  weightedTokens(taskId: number): number {
+    const rows = this.db.prepare('SELECT family, input_tokens AS i, cached_input_tokens AS c, output_tokens AS o FROM calls WHERE task_id = ?').all(taskId) as { family: string | null; i: number | null; c: number | null; o: number | null }[];
+    return Math.round(rows.reduce((n, r) => {
+      const [i, c] = [r.i ?? 0, r.c ?? 0];
+      return n + (r.family === 'claude' || c > i ? i : i - c) + c / 10 + (r.o ?? 0);
+    }, 0));
+  }
+
   /** Finished failed calls for one step: the only evidence that allows escalation. */
   failedAttempts(taskId: number, stepKey: string): number {
     return (this.db.prepare("SELECT COUNT(*) AS n FROM calls WHERE task_id = ? AND step_key = ? AND status = 'done' AND ok = 0").get(taskId, stepKey) as { n: number }).n;

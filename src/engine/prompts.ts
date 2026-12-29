@@ -9,6 +9,16 @@ const fileList: JsonSchema = {
   items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'], additionalProperties: false },
 };
 
+/** Corrections of files that exist: only the lines that change. */
+const editList: JsonSchema = {
+  type: 'array',
+  items: { type: 'object', properties: { path: { type: 'string' }, find: { type: 'string' }, replace: { type: 'string' } }, required: ['path', 'find', 'replace'], additionalProperties: false },
+};
+
+const EDITS = `- Change an existing file only through "edits", never by returning it whole: "find" is text that stands
+  in the file exactly once, copied character by character with enough around it, "replace" is what comes
+  in its place. Several small edits are better than one large one.`;
+
 export const acceptanceSchema = (flows: boolean): JsonSchema => ({
   type: 'object',
   properties: { visible: fileList, hidden: fileList, ...(flows ? { flows: FLOWS_SCHEMA } : {}), notes: { type: 'string' } },
@@ -77,12 +87,6 @@ If a failing test is itself wrong, do not bend the code to it; end with a line
 TEST_WRONG: <test file>:<line> - <what the request or the code says instead>
 End with a short report: what changed, what you ran.`;
 
-export const TEST_FIX = `The tests you wrote do not pass the project's type check, before any change was made.
-Return corrected versions of the files in <tests>. <type_errors> shows what is wrong; <repo_map> holds
-the real types. An import of something the request asks to create may stay unresolved.
-- Keep the same paths, the same test names and every check. Do not weaken anything.
-- Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
-
 export const TEST_CRITIC = `Another model wrote <tests> for <request>, before the code exists. Once locked, they decide
 what "works" means. Say what it forgot and what it got wrong; you do not write the tests.
 - missing: behaviour that <request> or <plan> states, or a wrong, empty, repeated or limit input whose
@@ -109,8 +113,10 @@ export const TEST_ANSWER = `<tests> are yours. Another model read them and raise
 <request> and the project's real types and rules, not by who is right more often.
 - Accept it only if it follows from them; otherwise reject it and say what they really ask for.
 - For an accepted "missing" point add a test case, for a "wrong" one correct the case under its old name.
-- Return whole files, and only new or changed ones: "visible" or "hidden" as before. Keep every other
-  case, name and check. "flows", if asked for, holds only additional robot flows, with new names.
+- A [types] point comes from the project's own type check, run on your files: always correct it, using
+  the real types in <repo_map>. An import of something the request asks to create may stay unresolved.
+${EDITS}
+- "visible" and "hidden" hold only files that are new, whole. Keep every other case, name and check. "flows", if asked for, holds only additional robot flows, with new names.
 - One entry in "answers" per point, in the same order.
 - Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
 
@@ -118,29 +124,24 @@ export const testAnswerSchema = (flows: boolean): JsonSchema => ({
   type: 'object',
   properties: {
     answers: { type: 'array', items: { type: 'object', properties: { accepted: { type: 'boolean' }, why: { type: 'string' } }, required: ['accepted', 'why'], additionalProperties: false } },
-    visible: fileList, hidden: fileList, ...(flows ? { flows: FLOWS_SCHEMA } : {}),
+    edits: editList, visible: fileList, hidden: fileList, ...(flows ? { flows: FLOWS_SCHEMA } : {}),
   },
   required: ['answers', 'visible', 'hidden', ...(flows ? ['flows'] : [])],
   additionalProperties: false,
 });
 
-export const TEST_FIX_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: { files: fileList },
-  required: ['files'],
-  additionalProperties: false,
-};
-
 export const DISPUTE = `The worker who wrote the code says some acceptance tests are wrong. Judge each claim
 against <request> and the project's real types and rules in <context>, not against the code's author.
-- If the claim is right, return the corrected test file. Correct only the disputed point; keep every
-  other case, every test name and check. If the claim is wrong, return no file for it and say why.
+- If the claim is right, correct only the disputed point; keep every other case, every test name and
+  check. If the claim is wrong, change nothing for it and say why.
+${EDITS}
+- "files" stays empty; use it only when a file has to be written anew.
 - "upheld" is true only if at least one claim is right.
 - Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
 
 export const DISPUTE_SCHEMA: JsonSchema = {
   type: 'object',
-  properties: { upheld: { type: 'boolean' }, reason: { type: 'string' }, files: fileList },
+  properties: { upheld: { type: 'boolean' }, reason: { type: 'string' }, edits: editList, files: fileList },
   required: ['upheld', 'reason', 'files'],
   additionalProperties: false,
 };

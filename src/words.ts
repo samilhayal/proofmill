@@ -1,17 +1,17 @@
 // English names for the commands, options and setup choices that were first named in Turkish. Both
 // work; everything behind this file knows only the first name.
 
-const COMMANDS: Record<string, string> = { team: 'ekip', continue: 'devam', rules: 'kurallar', teslim: 'deliver' };
+const COMMANDS: Record<string, string> = { team: 'ekip', continue: 'devam', rules: 'kurallar', teslim: 'deliver', models: 'modeller', make: 'uret', check: 'kontrol' };
 const FLAGS: Record<string, string> = { '--team': '--ekip', '--permission': '--izin', '--onayli': '--approved' };
 const VALUES: Record<string, Record<string, string>> = {
   '--by': { chat: 'sohbet', worker: 'isci' },
-  '--kind': { idea: 'fikir', design: 'tasarim', bug: 'hata' },
+  '--kind': { idea: 'fikir', design: 'tasarim', bug: 'hata', image: 'gorsel', text: 'metin' },
 };
 const KEYS: Record<string, string> = {
   code: 'kod', review: 'denetim', security: 'guvenlik', second: 'ikinci', idea: 'fikir', research: 'arastirma',
-  screen: 'ekran', usage: 'kota', accounts: 'hesap', blocked: 'yasak',
+  screen: 'ekran', image: 'gorsel', text: 'metin', critical: 'kritik', backup: 'yedek', ceiling: 'sinir', ban: 'yasakmodel', usage: 'kota', accounts: 'hesap', blocked: 'yasak',
 };
-const CHOICES: Record<string, string> = { chat: 'sohbet', suggested: 'oneri' };
+const CHOICES: Record<string, string> = { chat: 'sohbet', suggested: 'oneri', none: 'yok' };
 const LEVELS: Record<string, string> = { save: 'koru', plenty: 'bol' };
 
 const own = (t: Record<string, string>, k: string): string => (Object.hasOwn(t, k) ? t[k] : k);

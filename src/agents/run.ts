@@ -151,6 +151,7 @@ export function finish(adapter: AgentAdapter, call: AgentCall, run: RawRun): Age
   if (run.braked) return { ...base, ok: false, rateLimited: false, output: undefined, text: '', usage: estimateUsage(call.prompt, run.stdout), error: run.braked };
   const parsed = adapter.parse(run, call);
   if (parsed.sessionId) Object.assign(base, { sessionId: parsed.sessionId });
+  if (parsed.pictures) Object.assign(base, { pictures: parsed.pictures });
   const usage = parsed.usage.inputTokens === undefined ? estimateUsage(call.prompt, parsed.text) : parsed.usage;
   if (parsed.isError || run.exitCode !== 0) {
     const reason = parsed.errorMessage || parsed.text || run.stderr.trim().split(/\r?\n/).slice(-3).join(' ') || `exit code ${run.exitCode}`;

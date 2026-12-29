@@ -20,6 +20,7 @@ import type { Store } from '../store/db.ts';
 import { secondEye, type Dispatcher, type Worker } from './dispatch.ts';
 import { packetWork, type Packet } from './packet.ts';
 import { section } from './prompts.ts';
+import { createInside, insideRel } from '../worktree/confined.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** Research is shared by every project on this machine, so the next app does not search again. */
@@ -565,4 +566,50 @@ export async function lookStep(ctx: StepContext, images: string[], o: { plan: st
   res.lines.push(...look.issues.map((i) => `${i.severity} · ${i.screen}: ${i.problem} → ${i.fix}`));
   res.files.push(save(ctx.repo, 'ekran-incelemesi.md', `# Ekran incelemesi\n\n${a.who} · bakılan: ${look.screens_seen.join(', ')}\n\n${look.issues.map((i) => `- [${i.severity}] ${i.screen}: ${i.problem}\n  Kural: ${i.rule}\n  Düzeltme: ${i.fix}`).join('\n') || 'Sorun bulunmadı.'}`));
   return { ...res, look };
+}
+
+// ── Make: the app's pictures and texts, by the model the owner chose for them ──
+
+export type MakeKind = 'gorsel' | 'metin';
+export interface MakeItem { out: string; request: string }
+const MAX_ITEMS = 8;
+
+const DRAW = `Make exactly {N} picture(s) with your image generation tool: one tool call per picture, one after
+another, in exactly the order of <items>, one variant each. Run no commands and save no files.
+- Follow <design_rules>. Attached pictures, if any, show the style to match.
+- Original characters only: no existing character, no logo, and no letters unless an item asks for them.
+- Reply "done" when all are made.`;
+
+const WRITE = `Write the texts in <items> for the app described in <plan>. Follow <design_rules> for tone.
+- Write as one person talks to another, in the language each item asks for. No filler, no claims the
+  plan does not make.
+- "texts" holds exactly one entry per item, in the same order: the finished text only, no comments.`;
+
+/** Nothing is written unless every item came back: a wrong count would give files the wrong content. */
+export async function makeStep(ctx: StepContext, kind: MakeKind, items: MakeItem[], o: { plan?: string; design?: string; refs?: string[] } = {}): Promise<StepResult> {
+  if (!items.length || items.length > MAX_ITEMS) throw new Error(`1 to ${MAX_ITEMS} items at a time`);
+  const outs = items.map((i) => insideRel(i.out));
+  if (new Set(outs.map((f) => f.toLowerCase())).size !== outs.length) throw new Error('two items have the same file');
+  for (const f of outs) {
+    if (existsSync(path.join(ctx.repo, f))) throw new Error(`${f} already exists; choose another name or remove it yourself`);
+    if (kind === 'gorsel' && !/\.png$/i.test(f)) throw new Error(`${f}: pictures are saved as .png`);
+  }
+  const w = ctx.dispatcher.pick(kind === 'gorsel' ? 'image' : 'text');
+  const refs = (kind === 'gorsel' ? o.refs ?? [] : []).map((file, i) => ({ file, name: `${i + 1}-${path.basename(file)}` }));
+  const prompt = assemblePrompt({
+    stepTemplate: kind === 'gorsel' ? DRAW.replace('{N}', String(items.length)) : WRITE, compression: 'off',
+    context: [kind === 'metin' ? section('plan', o.plan ?? 'none written') : '', section('design_rules', o.design ?? 'none written'), section('items', items.map((i, n) => `${n + 1}. ${i.request}`).join('\n'))].filter(Boolean).join('\n\n'),
+  });
+  const p: Packet = kind === 'gorsel'
+    ? { prompt, draw: true, timeoutMs: CALL_TIMEOUT_MS.high, ...(refs.length ? { images: refs } : {}) }
+    : { prompt, schema: obj({ texts: list(S) }), timeoutMs: CALL_TIMEOUT_MS.medium };
+  const res: StepResult = { ok: true, planned: [plan(w, p, `${items.length} ${kind === 'gorsel' ? 'resim' : 'yazı'}`)], files: [], lines: [] };
+  if (!ctx.go) return res;
+  const runId = ctx.store.createRun({ mode: 'make', title: kind, budgetCalls: 1 });
+  const r = await packetWork(ctx.dispatcher, w, p, { runId, stepKey: kind, kind: 'produce' });
+  if (!r.ok) return { ...res, ok: false, lines: [`✗ ${w.agentId}: ${r.reason}`] };
+  const made: (string | Buffer)[] = kind === 'gorsel' ? (r.result.pictures ?? []).map((f) => readFileSync(f)) : (r.result.output as { texts: string[] }).texts;
+  if (made.length !== items.length) return { ...res, ok: false, lines: [`✗ ${items.length} istendi, ${made.length} geldi; hiçbiri kaydedilmedi${kind === 'gorsel' && made.length ? `: ${path.dirname(r.result.pictures![0])}` : ''}`] };
+  outs.forEach((f, i) => res.files.push(path.join(ctx.repo, createInside(ctx.repo, f, typeof made[i] === 'string' ? `${(made[i] as string).trimEnd()}\n` : made[i]))));
+  return res;
 }

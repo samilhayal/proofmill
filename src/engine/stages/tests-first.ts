@@ -2,7 +2,7 @@
 // tree (must newly fail), hidden ones stored outside the repository. Debug: a reproduction test
 // plus a root cause (must newly fail). Then every test in the tree is locked.
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildPack } from '../../context/pack.ts';
 import { compareToBaseline } from '../../gates/baseline.ts';
@@ -12,6 +12,8 @@ import { loadPlay, PLAY_FILE } from '../../play/play.ts';
 import { assemblePrompt } from '../../context/assemble.ts';
 import { loadHidden, saveHidden } from '../../tests/hidden.ts';
 import { testRel, writeConfined } from '../../worktree/confined.ts';
+import { linkNodeModules, withReadWorktree } from '../../worktree/worktree.ts';
+import { applyEdits, type Edit } from '../../tests/edits.ts';
 import * as P from '../prompts.ts';
 import { weakerThan } from '../../tests/hidden.ts';
 import { secondEye, type Worker } from '../dispatch.ts';
@@ -20,6 +22,8 @@ import type { StageResult, TaskRun } from '../task-run.ts';
 import { TaskError } from '../task-types.ts';
 
 const PLAN_MAX_CHARS = 12_000;
+/** One wrong type often shows up on many lines. */
+const MAX_TYPE_POINTS = 15;
 
 /** Type errors that only say "the module or name the request asks for is not there yet". */
 const NOT_YET = /^TS(2307|2305|2614|2724|2304|7016|2459|2460)$/;
@@ -27,41 +31,31 @@ const TSC_ERROR = /^(.+?)[(:](\d+)[,:](\d+)\)?\s*[:-]\s*error (TS\d+): /;
 
 /**
  * The new tests must type-check before they are locked: a locked test with an invented field can
- * never pass (2026-12-28). Lines about things that do not exist yet are expected; anything else
- * goes back to the writer once. What remains after that is not a dead end: the producer may still
- * dispute the test (produce.ts). Returns the unexpected errors.
+ * never pass (2026-12-28). They are tried in a throwaway copy, hidden ones too, before anybody
+ * argues about them, so their writer corrects everything in one answer. Lines about things that do
+ * not exist yet are expected. Returns the unexpected errors.
  */
-function typeErrors(t: TaskRun): string[] {
-  const out: string[] = [];
-  for (const g of t.gates) {
-    if (g.kind !== 'typecheck' || !t.baseRuns.get(g.name)?.ok) continue;
-    const r = runGate(t.dir, g);
-    if (r.ok) continue;
-    for (const line of (r.output ?? '').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)) {
-      const m = TSC_ERROR.exec(line);
-      if (m && !NOT_YET.test(m[4]) && t.acceptance.some((f) => m[1].replace(/\\/g, '/').endsWith(f))) out.push(line.trim().slice(0, 400));
+async function typeErrors(t: TaskRun, out: Written): Promise<string[]> {
+  const gates = t.gates.filter((g) => g.kind === 'typecheck' && t.baseRuns.get(g.name)?.ok);
+  const files = [...out.visible, ...out.hidden];
+  if (!gates.length || !files.length) return [];
+  const names = files.map((f) => testRel(f.path));
+  return withReadWorktree(t.o.repo, t.git(t.dir, ['rev-parse', 'HEAD']).out.trim(), async (wt) => {
+    linkNodeModules(wt);
+    // A path that is taken is reported where the files are really written, not here.
+    for (const [i, f] of files.entries()) if (!existsSync(path.join(wt.dir, names[i]))) writeConfined(wt.dir, names[i], f.content);
+    const errors: string[] = [];
+    for (const g of gates) {
+      const r = runGate(wt.dir, g);
+      if (r.ok) continue;
+      for (const line of (r.output ?? '').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)) {
+        const m = TSC_ERROR.exec(line);
+        const file = m && !NOT_YET.test(m[4]) && names.find((f) => m[1].replace(/\\/g, '/').endsWith(f));
+        if (file) errors.push(`${file}${line.trim().slice(m![1].length)}`.slice(0, 400));
+      }
     }
-  }
-  return out;
-}
-
-async function checkTestTypes(t: TaskRun, writer: Worker): Promise<void> {
-  let errors = typeErrors(t);
-  if (!errors.length) return;
-  const tests = t.acceptance.map((f) => `## ${f}\n${t.readTest(f)}`).join('\n\n');
-  const prompt = assemblePrompt({ stepTemplate: P.TEST_FIX, context: [P.section('request', t.o.request), P.section('tests', tests), P.section('type_errors', errors.join('\n')), P.section('repo_map', t.map())].join('\n\n') });
-  const { r } = await t.schemaCall('acceptance_tests', () => t.packetCall(prompt, P.TEST_FIX_SCHEMA), 'acceptance-types', 'produce', writer);
-  if (r.ok) {
-    for (const f of (r.result.output as { files: { path: string; content: string }[] }).files) {
-      const rel = testRel(f.path);
-      if (!t.acceptance.includes(rel)) continue;
-      const weaker = weakerThan(t.readTest(rel), f.content);
-      if (weaker) t.log('acceptance-types', false, `the corrected ${rel} is not used: it ${weaker}`);
-      else writeFileSync(path.join(t.dir, rel), f.content);
-    }
-    errors = typeErrors(t);
-  }
-  t.log('acceptance-types', !errors.length, errors.length ? `the new tests still do not type-check: ${errors[0]}` : 'the new tests type-check after one correction');
+    return [...new Set(errors)];
+  });
 }
 
 interface Point { kind: string; where: string; problem: string; from: string }
@@ -80,15 +74,17 @@ interface Written {
 async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: string, robot: boolean, needTests: boolean): Promise<void> {
   const names = [...out.visible.flatMap((f) => titlesIn(f.content)), ...(out.flows ?? []).map((f) => f.name)];
   const bare: Point[] = rulesWithoutTest(t.rules, names).map((r) => ({ kind: 'missing', where: r.id, problem: `no visible test${robot ? ' or robot flow' : ''} carries ${r.id} in its name: ${r.text}`, from: `rule ${r.id} of the plan` }));
-  const show = (kind: 'visible' | 'hidden') => out[kind].map((f) => `## ${kind}: ${f.path}\n${f.content}`);
-  const tests = [...show('visible'), ...show('hidden'), ...(out.flows?.length ? [`## robot flows\n${JSON.stringify(out.flows)}`] : [])].join('\n\n');
-  const context = [P.section('request', t.o.request), plan, t.decisions, P.section('test_runner', t.runner), P.section('tests', tests), P.section('repo_map', t.map())].filter(Boolean);
+  const context = () => {
+    const show = (kind: 'visible' | 'hidden') => out[kind].map((f) => `## ${kind}: ${f.path}\n${f.content}`);
+    const tests = [...show('visible'), ...show('hidden'), ...(out.flows?.length ? [`## robot flows\n${JSON.stringify(out.flows)}`] : [])].join('\n\n');
+    return [P.section('request', t.o.request), plan, t.decisions, P.section('test_runner', t.runner), P.section('tests', tests), P.section('repo_map', t.map())].filter(Boolean);
+  };
   const argue = needTests && t.mayArgue('tests-critic');
   const critic = argue ? secondEye(t.dispatcher, t.producer.family, writer) : undefined;
   let seen: Point[] = [];
   let by = 'the engine';
   if (critic && t.mayCheck(critic)) {
-    const ask = assemblePrompt({ stepTemplate: P.TEST_CRITIC, context: context.join('\n\n') });
+    const ask = assemblePrompt({ stepTemplate: P.TEST_CRITIC, context: context().join('\n\n') });
     const { r } = await t.schemaCall('second_eye', () => t.packetCall(ask, P.TEST_CRITIC_SCHEMA), 'tests-critic', 'verify', critic, true);
     if (r.ok) {
       seen = (r.result.output as { points: Point[] }).points;
@@ -96,13 +92,46 @@ async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: st
       if (!seen.length) t.log('tests-critic', true, `nothing missing or wrong (${critic.agentId})`);
     }
   } else if (argue) t.log('tests-critic', true, 'no second model here to ask what the tests forgot');
-  const points = [...bare, ...seen];
+
+  /** The writer judges the points once; `needed`: without an answer these tests cannot run. */
+  const answerTo = async (points: Point[], stepKey: string, needed: boolean) => {
+    const list = points.map((p, i) => `${i + 1}. [${p.kind}] ${p.where}: ${p.problem} (from: ${p.from})`).join('\n');
+    const reply = assemblePrompt({ stepTemplate: P.TEST_ANSWER, context: [...context(), P.section('points', list)].join('\n\n') });
+    const { r } = await t.schemaCall('acceptance_tests', () => t.packetCall(reply, P.testAnswerSchema(robot)), stepKey, 'produce', writer, !needed);
+    if (!r.ok) return undefined;
+    const answer = r.result.output as Answer;
+    takeAnswer(t, out, answer, robot, needTests);
+    return answer.answers;
+  };
+
+  const errors = needTests ? await typeErrors(t, out) : [];
+  const points = [...bare, ...typePoints(errors), ...seen];
   if (!points.length) return;
-  const list = points.map((p, i) => `${i + 1}. [${p.kind}] ${p.where}: ${p.problem} (from: ${p.from})`).join('\n');
-  const reply = assemblePrompt({ stepTemplate: P.TEST_ANSWER, context: [...context, P.section('points', list)].join('\n\n') });
-  const { r: a } = await t.schemaCall('acceptance_tests', () => t.packetCall(reply, P.testAnswerSchema(robot)), 'tests-answer', 'produce', writer, true);
-  if (!a.ok) return t.log('tests-critic', false, `${points.length} point(s) stay unanswered; the tests go on as first written`);
-  const answer = a.result.output as Written & { answers: { accepted: boolean; why: string }[] };
+  const answers = await answerTo(points, 'tests-answer', errors.length > 0);
+  if (!answers) t.log('tests-critic', false, `${points.length} point(s) stay unanswered; the tests go on as first written`);
+  else {
+    const no = answers.filter((x) => !x.accepted);
+    t.log('tests-critic', true, `${points.length} point(s) by ${by}${(bare.length || errors.length) && seen.length ? ' and the engine' : ''}, ${answers.length - no.length} accepted by the writer${no.length ? `; rejected: ${no.map((x) => x.why.split('\n')[0]).join(' | ').slice(0, 400)}` : ''}`);
+  }
+  if (!needTests) return;
+  // The answer may bring a new mistake, or miss one: one more, small round for types alone.
+  let left = answers ? await typeErrors(t, out) : errors;
+  if (left.length && answers) {
+    await answerTo(typePoints(left), 'acceptance-types', true);
+    left = await typeErrors(t, out);
+  }
+  // What is left is no dead end: the producer may still dispute the test (produce.ts).
+  if (left.length) t.log('acceptance-types', false, `the new tests still do not type-check: ${left[0]}`);
+  else if (errors.length) t.log('acceptance-types', true, `the new tests type-check; ${errors.length} error(s) corrected`);
+}
+
+const typePoints = (errors: string[]): Point[] => errors.slice(0, MAX_TYPE_POINTS).map((e) => ({ kind: 'types', where: e.split(/[(:]/)[0], problem: e, from: "the project's type check" }));
+
+type Answer = Written & { answers: { accepted: boolean; why: string }[]; edits?: Edit[] | null };
+
+/** Takes over what the writer changed, as far as no test gets weaker and no hidden one shows up. */
+function takeAnswer(t: TaskRun, out: Written, answer: Answer, robot: boolean, needTests: boolean): void {
+  if (needTests) takeEdits(t, out, answer.edits ?? []);
   for (const kind of ['visible', 'hidden'] as const) {
     for (const f of needTests ? answer[kind] : []) {
       let rel: string;
@@ -121,8 +150,21 @@ async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: st
     }
   }
   if (robot && answer.flows?.length) out.flows = [...(out.flows ?? []), ...answer.flows.filter((f) => !out.flows?.some((x) => x.name === f.name))];
-  const no = answer.answers.filter((x) => !x.accepted);
-  t.log('tests-critic', true, `${points.length} point(s) by ${by}${bare.length && seen.length ? ' and the engine' : ''}, ${answer.answers.length - no.length} accepted by the writer${no.length ? `; rejected: ${no.map((x) => x.why.split('\n')[0]).join(' | ').slice(0, 400)}` : ''}`);
+}
+
+/** Puts the writer's small corrections into the files; one that weakens a test, or does not fit, is left out. */
+function takeEdits(t: TaskRun, out: Written, edits: Edit[]): void {
+  const known = [...out.visible, ...out.hidden];
+  const name = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '');
+  for (const p of new Set(edits.map((e) => name(e.path)))) {
+    const old = known.find((x) => name(x.path) === p);
+    if (!old) { t.log('tests-answer', false, `not used: an edit of ${p}, which is none of the new tests`); continue; }
+    const r = applyEdits(old.content, edits.filter((e) => name(e.path) === p));
+    if (r.missed.length) t.log('tests-answer', false, `${r.missed.length} edit(s) of ${p} do not fit its text and are not used: ${r.missed[0]}`);
+    const weaker = weakerThan(old.content, r.text);
+    if (weaker) t.log('tests-answer', false, `the new ${p} is not used: it ${weaker}`);
+    else old.content = r.text;
+  }
 }
 
 /** Adds the writer's robot flows and plays them: true when they fail on the app as it is now. */
@@ -174,7 +216,6 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
     const clash = Object.keys(hiddenFiles).filter((h) => t.acceptance.includes(h) || existsSync(path.join(dir, h)));
     if (clash.length) throw new TaskError(`hidden test paths clash with files in the tree: ${clash.join(', ')}`);
     saveHidden(o.repo, taskId, hiddenFiles);
-    await checkTestTypes(t, w);
     const flowsRed = robot && addNewFlows(t, out.flows ?? []);
     // Before any code is paid for: a rule nobody can check would only be "done" by word.
     const bare = rulesWithoutTest(t.rules, [...t.trackedTests(), ...t.acceptance].flatMap((f) => titlesIn(t.readTest(f))).concat(flowNames(dir)));

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Locator, Page } from 'playwright';
 import { resolveInvocation } from '../tools/output.ts';
+import { layoutFaults } from './layout.ts';
 
 export const PLAY_FILE = 'proofmill.play.json';
 export const PLAY_DIR = path.join('.proofmill', 'play');
@@ -274,8 +275,8 @@ async function staysBlank(page: Page): Promise<boolean> {
   }
 }
 
-/** What is wrong with the screen as it stands. */
-async function lookAt(page: Page, at: string, w: Watch): Promise<void> {
+/** What is wrong with the screen as it stands. Random typing fills boxes with nonsense, so there a cut text is only a note. */
+async function lookAt(page: Page, at: string, w: Watch, typed = false): Promise<void> {
   if (await staysBlank(page)) return w.bad(at, 'the screen is blank');
   const seen = await page.evaluate(() => {
     const root = document.documentElement;
@@ -289,6 +290,10 @@ async function lookAt(page: Page, at: string, w: Watch): Promise<void> {
       small: controls.filter((e) => { const r = e.getBoundingClientRect(); return (r.width < 24 || r.height < 24) && getComputedStyle(e).display !== 'inline'; }).map(name),
     };
   });
+  for (const f of await page.evaluate(layoutFaults)) {
+    if (f.sure && !typed) w.bad(at, f.text);
+    else w.notes.add(w.clean(f.text));
+  }
   if (seen.over > 1) w.bad(at, `the page is ${seen.over} px wider than the screen (sideways scrolling)`);
   for (const c of seen.cut) w.bad(at, `text does not fit in "${c}"`);
   for (const c of seen.nameless) w.notes.add(`control without a readable name: ${w.clean(c)}`);
@@ -360,9 +365,9 @@ async function bot(page: Page, seed: number, taps: number, at: string, w: Watch,
       else await l.click({ timeout: 1_000 });
     } catch { /* covered or gone meanwhile: a person would tap something else */ }
     await page.waitForTimeout(30);
-    if (done % 10 === 0) await lookAt(page, at, w).catch(() => {});
+    if (done % 10 === 0) await lookAt(page, at, w, true).catch(() => {});
   }
-  await lookAt(page, at, w).catch(() => {});
+  await lookAt(page, at, w, true).catch(() => {});
   return done;
 }
 

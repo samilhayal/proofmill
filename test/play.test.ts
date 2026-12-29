@@ -57,6 +57,33 @@ test('script errors, failed requests and sideways scrolling are found', { skip }
   assert.match(all, /request failed: 404 \/yok\.png/);
 });
 
+const PNG = `<img alt="paylaşım resmi" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" style="STYLE">`;
+const pic = (style: string) => PNG.replace('STYLE', style);
+
+test('a picture or text that is cut, squeezed or out of reach is found; what is hidden on purpose is not', { skip }, async () => {
+  const bad = await site(`<style>body{margin:0;overflow-x:hidden}</style><h1>Merhaba</h1>
+    <div style="overflow:hidden">${pic('width:900px;height:900px')}</div>${pic('width:200px;height:90px;position:relative')}
+    <div style="width:120px;overflow:hidden;white-space:nowrap">Kutusuna sığmayan uzun bir cümle</div>
+    <button style="position:fixed;bottom:-30px;left:10px;width:90px;height:50px">Gönder</button>`, {});
+  const all = bad.problems.join('\n');
+  assert.match(all, /telefon · a: picture "paylaşım resmi" is cut by the frame/, 'wider than the screen itself: no frame makes that right');
+  assert.match(all, /picture "paylaşım resmi" is squeezed out of shape/);
+  assert.match(all, /text "Kutusuna sığmayan uzun bir cümle" is cut at the side by the frame/);
+  assert.match(all, /control "Gönder" is partly out of reach/);
+
+  const good = await site(`<style>body{margin:0}@keyframes k{to{transform:translateX(-90%)}}</style><h1>Merhaba</h1>
+    <div style="width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Kısaltılması istenen uzun bir cümle</div>
+    <div style="overflow-x:auto;white-space:nowrap;width:300px">${pic('width:250px;height:250px')}${pic('width:250px;height:250px')}<span>kaydırınca görünen yazı</span></div>
+    <div style="position:relative;height:100px;overflow:hidden"><img alt="" src="${/src="([^"]+)"/.exec(PNG)![1]}" style="position:absolute;left:-50px;top:-50px;width:900px;height:900px"></div>
+    <div style="position:fixed;left:-300px;top:0;width:300px">Kapalı menü<button>Ayarlar</button></div>
+    <div style="overflow:hidden"><div style="display:flex;gap:8px;width:2000px;transform:translateX(-120px)">${'<div style="flex:0 0 300px"><b>Kaydırılan kart başlığı</b><br>'.concat(pic('width:300px;height:300px'), '<br><button style="width:280px">Kartı seç</button></div>').repeat(6)}</div></div>
+    <div style="max-height:0;overflow:hidden">Kapalı bölüm</div>
+    <div style="overflow:hidden;width:200px;white-space:nowrap"><span style="display:inline-block;animation:k 9s linear infinite">Kayan yazı burada akıp gidiyor işte</span></div>
+    <span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">Yalnız ekran okuyucu</span>
+    <p style="line-height:.9;overflow:hidden">Sıkışık satır ğüşç</p><div style="height:1500px"></div><button>En altta</button>`, {});
+  assert.deepEqual(good.problems, []);
+});
+
 test('the bot finds a dead end and a hidden crash; a blank page is found', { skip }, async () => {
   const dead = await site("<h1>Merhaba</h1><button onclick='this.remove()'>Kapat</button>", { bot: { taps: 5, seeds: 1 } }, { bot: true });
   assert.match(dead.problems.join('\n'), /dead end: nothing to press after Kapat/);

@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import type { Family } from '../agents/types.ts';
 import { loadRegistry, SKILL_CACHE, syncSkills } from '../skills/registry.ts';
 import { detect, unsupported, type Found } from './detect.ts';
+import { looser } from '../router/limits.ts';
 import { change, FAMILY_NAME, HELP, jobTable, propose, shares } from './propose.ts';
-import { hasSettings, readSettings, settingsPath, SettingsError, writeSettings, type Answers, type Settings } from './settings.ts';
+import { hasSettings, projectFile, readSettings, settingsFor, settingsPath, writeProjectModels, SettingsError, writeSettings, type Answers, type Settings } from './settings.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOGIN: Record<Found['cli'], string> = { claude: 'claude auth login', codex: 'codex login', agy: 'agy login' };
@@ -64,6 +65,9 @@ export function settingsLines(s: Settings, found: Found[] = []): string[] {
       return `  ${FAMILY_NAME[family].padEnd(7)} ${String(typeof usage === 'number' ? `pay ${usage}` : usage).padEnd(7)} ${several ? `eşdeğer işlerde hedef %${percent} · ` : ''}${cap ? `hesap başına günde en çok ${cap.dailyCalls} çağrı ya da ${fmt(cap.dailyTokens)} token` : family === 'gpt' ? 'günlük sınır yok, hesabın gerçek doluluğu izlenir' : 'günlük sınır yok'}`;
     }),
     '',
+    `Üst sınır (üstü sorulmadan kullanılmaz): ${s.answers.ceiling ?? 'yok'}`,
+    `Hiç kullanılmayacak modeller: ${s.answers.ban?.join(', ') || 'yok'}`,
+    `Yedek sırası: ${s.answers.backup?.join(', ') || 'önerilen sıra'}`,
     `Dokunulmayacak projeler: ${s.blockedProjects.join(', ') || 'yok'}`,
   ];
 }
@@ -113,6 +117,30 @@ export async function screen(found: Found[], start: Answers, t: Talk): Promise<S
       s = propose(found, a);
     }
   }
+}
+
+/**
+ * `proofmill modeller --repo DIR`: the models of one project, chosen when its development starts.
+ * Without words it shows what holds now; with them, what would change; `save` keeps it.
+ */
+export async function projectModels(repo: string, o: { words?: string; save?: boolean; find?: () => Promise<Found[]>; say?: Talk['say'] } = {}): Promise<void> {
+  const say = o.say ?? ((l: string) => console.log(l));
+  const base = readSettings();
+  const now = settingsFor(repo);
+  let s = now;
+  if (o.words || o.save) {
+    const found = (await (o.find ?? (() => detect({ tryAccounts: false })))()).filter((f) => base.accounts.some((a) => a.id === f.id));
+    if (/(^|\s)(yasak|blocked|hesap|accounts|kota|usage)=/.test(o.words ?? '')) throw new SettingsError('hesaplar, kota ve yasak projeler yalnız kurulumda değişir: node setup.mjs');
+    const start = stillFits(found, { ...now.answers, use: base.accounts.map((a) => a.id), usage: base.answers.usage, block: base.blockedProjects }, say);
+    const next = change(found, start, o.words ?? '');
+    const freed = (base.answers.ban ?? []).filter((w) => !next.ban?.includes(w));
+    if (freed.length) throw new SettingsError(`${freed.join(', ')} kurulumda yasaklanmış; yasağı yalnız kurulum kaldırır: node setup.mjs`);
+    if (looser(next.ceiling, base.answers.ceiling)) throw new SettingsError(`kurulumdaki üst sınır ${base.answers.ceiling}; bir proje onu yalnız düşürebilir. Yükseltmek için: node setup.mjs`);
+    s = propose(found, next);
+  }
+  settingsLines(s).forEach((l) => say(l));
+  if (o.save) say(`\nBu proje için kaydedildi: ${writeProjectModels(repo, s, base)}`);
+  else say(o.words ? '\nHenüz kaydedilmedi; aynı komuta --save ekle.' : existsSync(projectFile(repo)) ? '\nBu tablo bu proje için seçildi.' : '\nBu proje için seçim yapılmadı; kurulumdaki tablo geçerli.');
 }
 
 // ── Saving ──
@@ -167,7 +195,9 @@ export async function runSetup(o: SetupOptions = {}): Promise<number> {
   let before: Answers = {};
   if (hasSettings()) {
     try {
-      before = stillFits(found, readSettings().answers, say);
+      const was = readSettings();
+      // The list the engine obeys counts, also when the owner took a name out of it by hand.
+      before = stillFits(found, { ...was.answers, block: was.blockedProjects }, say);
     } catch (e) {
       // The list of blocked projects would be lost with it, so a broken file is never replaced silently.
       if (e instanceof SettingsError) throw new SettingsError(`${e.message}\nDosyayı düzelt ya da kendin kaldır; dokunulmayacak projeler listesi de onda.`);

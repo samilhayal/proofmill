@@ -5,6 +5,7 @@
     "roles.wish: best first, as family.tier or family.tier.high, when there is more than one family. A family that is missing here cannot do the job (no web search, no pictures).",
     "roles.solo: the tiers used when there is only one membership. Judging goes to the strong model in a fresh session; the security review goes to the other model, because two models miss different things.",
     "High effort is never the first choice.",
+    "levels: how strong a model is, across families, for the owner's ceiling; strong is looked at first, and a model that matches none counts as strong.",
     "share: the options are about equally good, so the owner's usage shares decide who goes first. Never set it on tests, reviews or hard production."
   ],
   "_evidence": {
@@ -33,16 +34,24 @@
     "code_review": "No reliable cross-family ranking; reviewer choice rests on family diversity + evidence rules, then own measurement.",
     "effort": "No public data on effort scaling. Medium first; high only as a one-step escalation after a failed medium attempt."
   },
+  "levels": {
+    "light": ["haiku", "(helium|carbon).*-low$", "-terra$"],
+    "everyday": ["sonnet", "-sol$", "helium", "carbon"],
+    "strong": ["opus", "-astra$", "neon"]
+  },
   "families": {
     "claude": {
+      "light": ["^haiku$", "^sonnet$"],
       "everyday": ["^sonnet$"],
       "strong": ["^opus$"]
     },
     "gpt": {
+      "light": ["-terra$", "-sol$"],
       "everyday": ["-sol$"],
       "strong": ["-astra$"]
     },
     "gemini": {
+      "light": ["helium-low$", "-low$", "-medium$"],
       "everyday": ["helium-medium$", "-medium$"],
       "strong": ["neon-medium$", "-medium$"]
     }
@@ -115,6 +124,16 @@
       "wish": ["claude.everyday", "gpt.everyday"],
       "solo": ["strong", "everyday"],
       "why": "judges screenshots against the plan; never the family that wrote the screens"
+    },
+    "image": {
+      "wish": ["gpt.light"],
+      "solo": ["light"],
+      "why": "asks the account's own picture tool to draw; the model around it only passes the request on"
+    },
+    "text": {
+      "wish": ["claude.everyday", "gpt.everyday", "gemini.everyday"],
+      "solo": ["everyday"],
+      "why": "writes the texts of the app; used only when the owner gave this job to a model"
     }
   }
 }

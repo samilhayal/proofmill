@@ -5,7 +5,7 @@ engine checks the work with tests, a robot user and blind reviews. Work that can
 
 - No API keys. It uses the CLI memberships you already have: `claude` (Claude Code), `codex` (Codex), `agy` (Antigravity). One is enough.
 - No runtime dependencies; no `npm install` needed.
-- Status: the engine has its own tests, but the current flow has not yet built a complete app with real models.
+- Status: it has built [one real app](#first-real-app), a small web game, with real models. It has not been compared with a single model on that app.
 - Language: commands, options and setup choices are in English; the Turkish names in brackets work too. The chat skill, the setup
   screen, the reports and the status words are Turkish; this file gives the meaning of each one.
 - License: [MIT](LICENSE).
@@ -17,7 +17,7 @@ This README is written so that an AI agent seeing the repository for the first t
 | What it is for, the algorithm and its formulas | this file |
 | Install and commands | this file |
 | The whole workflow from idea to delivery (instructions the agent follows, Turkish) | [skill/SKILL.md](skill/SKILL.md) |
-| Why it is built this way: six short decisions | [docs/adr](docs/adr/README.md) |
+| Why it is built this way: eight short decisions | [docs/adr](docs/adr/README.md) |
 | Engine design and known limits (Turkish) | [DESIGN.md](DESIGN.md) |
 | Measurements (Turkish) | [bench/RESULTS.md](bench/RESULTS.md) |
 
@@ -39,6 +39,28 @@ and it fills gaps in a vague request by guessing. Proofmill has a mechanism for 
 
 It suits work where mistakes are expensive: accounts, payments, stored data. It is too heavy for a quick single-screen
 experiment; one model is cheaper there.
+
+## First real app
+
+A daily web game with a server, a ranking and sharing, built in one night in December 2026. The numbers come from the engine's own records.
+
+| | |
+|---|---|
+| Idea to first playable version | about 3 hours |
+| Model calls, tokens | 48 calls, 2.2 million tokens, 0.8 million of them cached |
+| Tasks | 6: three verified, one on hold at its token cap, one not verified, one failed and was redone as a new task |
+| Found by review before delivery | 13 findings, 2 of them serious; both were proven by a failing test and fixed |
+
+The two serious faults: a player could post the same result twice, and sound kept playing after it was turned off.
+
+What went wrong:
+
+- The first task used 2.4 times its token cap and stopped the rest of the team; the chat finished what the engine had not verified.
+- Every test passed, yet the owner saw at first sight that letters were too small and pictures sat badly on a phone.
+- A later screen change made outside the engine cut off a picture, and no test noticed. The robot's layout check and `check` were added because of it.
+- Most of the later work was texts and pictures, which the engine could not make then.
+
+This shows what the reviews caught. It does not show what a single model would have done with the same request; nobody ran that.
 
 ## How it works
 
@@ -110,7 +132,10 @@ Production can never use the verification share; verification may use what produ
 | `medium` | 13 | 5 | 350k | up to 3 |
 | `high` | 17 | 7 | 600k | up to 4 |
 
-In `quick` mode `N` is 4. Models may argue only while `spent < 0.6 × T`; the rest is kept for the work.
+In `quick` mode `N` is 4. `T` counts new input and output in full and a cached token as a tenth, close to what it costs. Models may argue only while `spent < 0.6 × T`; the rest is kept for the work.
+
+**What the owner ruled out.** Banned models and everything above the ceiling are taken out of every list before a model is picked, for setup and for each
+project, also in a settings file edited by hand. A model the factory does not know counts as strong, so it waits for the owner's yes.
 
 **Which model?** Every job has an ordered list (`config/models.json`): the everyday model first, the stronger one after a
 failure. Only for jobs where the options are about equally good (small code, research, plan checks) does usage change the order:
@@ -178,11 +203,19 @@ Check it with `node src/cli.ts doctor` (sign-in, model list, running commands) a
 | `second` (`ikinci`) | The second eye that argues with the first model over plans, tests and reviews |
 | `idea` (`fikir`) | The voices in the idea debate; several are allowed: `claude:opus*2+gpt` |
 | `research` (`arastirma`), `plan`, `screen` (`ekran`) | Web research, plan check, judging screenshots |
+| `critical` (`kritik`) | High-risk code (sign-in, payments, deleting data) and its security look, whoever writes the rest |
+| `image` (`gorsel`), `text` (`metin`) | Who draws the pictures and writes the texts of the app: a model, `chat`, or for pictures `none` (`yok`). Only Codex can draw from a membership |
+| `backup` (`yedek`) | Who steps in when the first choice is full, in order: `gemini,claude:opus` |
+| `ceiling` (`sinir`) | The strongest model and effort that may work without asking, for every family: `sonnet:medium`. `none` removes it. A project can only lower the ceiling of setup |
+| `ban` (`yasakmodel`) | Models never to use, by any part of their name: `opus`. `-opus` lifts it, only in setup |
 | `usage` (`kota`) | `claude:save,gpt:plenty`. A level, `save` (`koru`), `normal` or `plenty` (`bol`), or a share from 1 to 100 |
 | `accounts` (`hesap`) | Adds or removes accounts: `+codex-2,-agy` |
 | `blocked` (`yasak`) | Projects that must not be touched, separated by commas. It takes the rest of the line, so **write it last**. The list only grows |
 
 `job=suggested` (`oneri`) returns a job to the suggested choice.
+
+The same words, except `usage`, `accounts` and `blocked`, set the models of one project when its development starts:
+`node src/cli.ts models --repo <dir> --save "image=gpt text=claude critical=claude:opus ceiling=sonnet:medium"`.
 
 ## Use
 
@@ -291,7 +324,10 @@ All of them run as `node src/cli.ts <command>`.
 | `run quick\|feature\|debug --repo D [--base REF] [--risk low\|medium\|high] [--size S\|M\|L] [--rules K1,K2] [--ui] [--by chat\|worker] "request"` | Takes one task from start to finish | yes |
 | `done --repo D --task N "report"` | Hands the chat's code back to the waiting task | no |
 | `team` (`ekip`) `--repo D [--parts F] [--base REF] [--only a,b] [--parallel N]` | Runs the list of parts | yes |
-| `play --repo D [--no-bot]` | The robot user, at phone and desktop size | no |
+| `play --repo D [--no-bot]` | The robot user, at phone and desktop size; also finds pictures and texts that are cut, squeezed or out of reach | no |
+| `models` (`modeller`) `--repo D [--save] ["choices"]` | Shows or sets the models of one project | no |
+| `make` (`uret`) `--repo D --kind image\|text (--out F "request" \| --list F) [--ref a.png]` | Pictures or texts by the model chosen for them | yes |
+| `check` (`kontrol`) `--repo D [--base REF]` | After a small change: checks and robot before and now, screens side by side | no |
 | `look --repo D [--shots DIR] [--producer FAMILY]` | Compares the screenshots with the plan; run `play` first | yes |
 | `continue` (`devam`) `--repo D [--task N\|--team N] [--by chat\|worker]` | Continues interrupted work after its last finished stage | yes |
 | `rules` (`kurallar`) `--repo D` | Runs the tests and the robot, then shows which rules of the plan have a passing test | no |
@@ -303,6 +339,9 @@ All of them run as `node src/cli.ts <command>`.
 On commands that call a model, `--dry` only shows who would be called.
 
 **Choosing the risk:** screen only `low --ui` · accounts, rules, data `medium` · sign-in, payments, deleting data, database changes `high`.
+
+**After a small change** (a colour, a text, a screen) there is no need for a task: change it, then run `check`. It compares with the last
+commit, or with `--base`, and writes a page with every changed screen before and now. The robot only sees screens a flow leads to.
 
 ## Reading the result
 

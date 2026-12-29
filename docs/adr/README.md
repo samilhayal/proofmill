@@ -9,3 +9,4 @@ Only decisions that are hard to reverse, would surprise a reader and gave someth
 - [Use the command-line tools people already have, not API keys](0005-command-line-memberships-no-api-keys.md)
 - [No large synthetic benchmark; the measure is a real app](0006-no-large-synthetic-benchmark.md)
 - [Delivery is chosen at the start, and the engine carries it out](0007-delivery-is-chosen-at-the-start.md)
+- [The owner chooses the models when development starts, and a ceiling holds everywhere](0008-the-owner-chooses-models-and-a-ceiling.md)

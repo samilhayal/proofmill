@@ -319,3 +319,10 @@ test('codex sandbox on Windows: a second folder that took it over is seen withou
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a project the owner took off the blocked list by hand does not come back with the next setup', async () => {
+  const was = propose(MACHINE, { use: ALL, block: ['Eski', 'Yasakli'] });
+  await typed({ save: true, words: 'sinir=sonnet:medium', before: JSON.stringify({ ...was, blockedProjects: ['Yasakli'] }) }, ({ file }) => {
+    assert.deepEqual([readSettings(file).blockedProjects, readSettings(file).answers.block], [['Yasakli'], ['Yasakli']]);
+  });
+});

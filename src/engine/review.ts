@@ -120,7 +120,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewResult> {
     }
 
     // The same door as tasks: real account limits, daily caps and pool balance all apply.
-    const d = o.dispatcher ?? ownDispatcher(store);
+    const d = o.dispatcher ?? ownDispatcher(store, o.cwd);
     const pick = d.pick(o.role ?? 'factory_self_review');
     const chosen = `${pick.agentId} · ${pick.model}${pick.effort ? ' · ' + pick.effort : ''} — ${pick.why}`;
     if (o.dryRun) {

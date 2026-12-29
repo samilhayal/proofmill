@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Family } from '../agents/types.ts';
 import type { DailyCap } from '../router/budget.ts';
 import type { Policy } from '../router/policy.ts';
+import { looser, within } from '../router/limits.ts';
 
 export interface Account {
   id: string;
@@ -30,6 +31,12 @@ export interface Answers {
   set?: Record<string, string>;
   /** Names of projects the factory must refuse. */
   block?: string[];
+  /** Models that are never used: any whose name holds one of these words. */
+  ban?: string[];
+  /** "model" or "model:effort": nothing stronger works without the owner's yes. */
+  ceiling?: string;
+  /** Who takes over when the first choice is full, in order: "family" or "family:model". */
+  backup?: string[];
 }
 
 export interface Settings {
@@ -58,6 +65,12 @@ export function settingsPath(): string {
   // A test that forgot its own settings must never read the owner's.
   if (process.env.NODE_TEST_CONTEXT) throw new SettingsError('a test needs its own settings: import test/own-settings.ts');
   return path.join(os.homedir(), '.proofmill', 'settings.json');
+}
+
+/** Who writes work of this risk: a model named for critical work writes it itself. */
+export function writerFor(s: Pick<Settings, 'writer' | 'answers'>, risk: string): Settings['writer'] {
+  const named = risk === 'high' ? s.answers?.set?.kritik : undefined;
+  return named ? (named === 'sohbet' ? 'sohbet' : 'isci') : s.writer;
 }
 
 export const hasSettings = (): boolean => existsSync(settingsPath());
@@ -90,4 +103,55 @@ export function writeSettings(s: Settings, file = settingsPath()): string | unde
   writeFileSync(`${file}.tmp`, `${JSON.stringify(s, null, 2)}\n`);
   renameSync(`${file}.tmp`, file);
   return kept;
+}
+
+// ── One project's own choice of models ──
+
+/** Kept out of git: it names the owner's accounts. */
+export const projectFile = (repo: string): string => path.join(repo, '.proofmill', 'modeller.json');
+
+export interface ProjectModels {
+  version: 1;
+  savedAt: string;
+  answers: Answers;
+  /** The project has its own, lower ceiling; otherwise the one from setup holds, also when it changes later. */
+  ownCeiling: boolean;
+  writer: Settings['writer'];
+  parallel: number;
+  policy: Policy;
+}
+
+export function writeProjectModels(repo: string, s: Settings, base: Settings): string {
+  const file = projectFile(repo);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const p: ProjectModels = { version: 1, savedAt: s.savedAt, answers: s.answers, ownCeiling: s.answers.ceiling !== base.answers.ceiling, writer: s.writer, parallel: s.parallel, policy: s.policy };
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(p, null, 2)}\n`);
+  renameSync(`${file}.tmp`, file);
+  return file;
+}
+
+/**
+ * The settings that hold for one project: its own table when its models were chosen at the start,
+ * else the one from setup. Accounts, daily caps, blocked projects and banned models always come from
+ * setup as it is now, and no table can hold a model the owner ruled out.
+ */
+export function settingsFor(repo?: string): Settings {
+  const s = readSettings();
+  const mine = { ban: s.answers?.ban, ceiling: s.answers?.ceiling };
+  const file = repo && projectFile(repo);
+  if (!file || !existsSync(file)) return { ...s, policy: within(s.policy, mine) };
+  let p: ProjectModels;
+  try {
+    p = JSON.parse(readFileSync(file, 'utf8')) as ProjectModels;
+  } catch (e) {
+    throw new SettingsError(`bu projenin model seçimi okunamıyor (${file}): ${(e as Error).message}`);
+  }
+  if (p?.version !== 1 || !p.policy?.roles || !p.policy.pools || !p.answers) throw new SettingsError(`bu projenin model seçimi eksik (${file}); yeniden seç: modeller --repo <dir> --save`);
+  const known = new Set(s.accounts.map((a) => a.id));
+  const pools = Object.fromEntries(Object.entries(p.policy.pools).map(([k, v]) => [k, { ...v, accounts: v.accounts.filter((a) => known.has(a)) }]));
+  const there = (agent: string) => (agent.startsWith('pool:') ? !!pools[agent.slice(5)]?.accounts.length : known.has(agent));
+  const roles = Object.fromEntries(Object.entries(p.policy.roles).map(([k, r]) => [k, { ...r, use: r.use.filter((u) => there(u.agent)) }]).filter(([, r]) => (r as { use: unknown[] }).use.length)) as Policy['roles'];
+  const own = { ban: p.answers.ban, ceiling: p.ownCeiling ? p.answers.ceiling : undefined };
+  const answers = { ...p.answers, ban: [...new Set([...(mine.ban ?? []), ...(own.ban ?? [])])], ceiling: looser(own.ceiling, mine.ceiling) ? mine.ceiling : own.ceiling };
+  return { ...s, answers, writer: p.writer, parallel: p.parallel, policy: within({ ...p.policy, pools, roles }, mine, own) };
 }

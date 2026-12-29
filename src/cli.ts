@@ -11,15 +11,16 @@ import { loadRegistry, readCached, SKILL_CACHE, syncSkills } from './skills/regi
 import { runReview } from './engine/review.ts';
 import { PolicyError } from './router/policy.ts';
 import { detect } from './setup/detect.ts';
-import { hasSettings, readSettings, SettingsError } from './setup/settings.ts';
-import { foundLines, runSetup } from './setup/setup.ts';
+import { hasSettings, projectFile, readSettings, settingsFor, SettingsError, writerFor } from './setup/settings.ts';
+import { foundLines, projectModels, runSetup } from './setup/setup.ts';
 import { buildRepoMap } from './context/repomap.ts';
-import { ideaStep, lookStep, planCheckStep, researchStep, type ResearchKind, type StepContext, type StepResult } from './engine/steps.ts';
+import { ideaStep, lookStep, makeStep, planCheckStep, type MakeItem, researchStep, type ResearchKind, type StepContext, type StepResult } from './engine/steps.ts';
 import { DESIGN_FILE } from './engine/stages/produce.ts';
 import { play, PLAY_DIR, PLAY_FILE } from './play/play.ts';
 import { ownDispatcher, secondEye } from './engine/dispatch.ts';
 import { deskDispatcher, handBack } from './engine/desk.ts';
 import { checkpointOf, checkpoints, dropCheckpoint } from './engine/checkpoint.ts';
+import { smallCheck } from './engine/small.ts';
 import { deliver } from './engine/deliver.ts';
 import { decisionsSection, passedNames, planRules, RULE_ID, rulesIn, rulesWithoutTest } from './engine/rules.ts';
 import { TEST_FILE } from './review/scans.ts';
@@ -219,8 +220,11 @@ async function cmdRun(args: string[]): Promise<void> {
   const request = words.join(' ');
   const store = Store.forProject(repo);
   try {
-    const own = ownDispatcher(store);
-    const { writer, chat } = readSettings();
+    const own = ownDispatcher(store, repo);
+    const mine = settingsFor(repo);
+    const { chat } = mine;
+    const writer = writerFor(mine, risk);
+    if (!existsSync(projectFile(repo))) console.log('bu proje için model seçilmedi; kurulumdaki tablo geçerli (seçmek için: modeller --repo)');
     const d = (opt.by ?? writer) === 'sohbet' ? deskDispatcher(own, repo, store, { family: chat }) : own;
     const producer = d.pick(`produce_${risk}`);
     const line = (label: string, w: { agentId: string; model: string; effort?: string; why: string }) =>
@@ -291,10 +295,12 @@ async function cmdResume(args: string[]): Promise<void> {
       }
       pick = { kind: free[0].kind, id: free[0].id };
     }
-    const own = ownDispatcher(store);
+    const own = ownDispatcher(store, repo);
     if (pick.kind === 'ekip') return showTeam(await resumeTeam({ repo, runId: pick.id, dispatcher: own, store }));
-    const { writer, chat } = readSettings();
-    const by = opt.by ?? checkpointOf(store, 'task', pick.id)?.data.options.by ?? writer;
+    const mine = settingsFor(repo);
+    const { chat } = mine;
+    const had = checkpointOf(store, 'task', pick.id)?.data.options;
+    const by = opt.by ?? had?.by ?? writerFor(mine, had?.risk ?? 'medium');
     showTask(await resumeTask({ repo, taskId: pick.id, dispatcher: by === 'sohbet' ? deskDispatcher(own, repo, store, { family: chat }) : own, store }));
   } finally {
     store.close();
@@ -409,9 +415,9 @@ async function step(repoArg: string | undefined, opt: Record<string, string>, fn
   assertAllowedProject(repo);
   const store = go ? Store.forProject(repo) : new Store(':memory:');
   try {
-    const own = readSettings();
+    const own = settingsFor(repo);
     const ideaRoles = Object.keys(own.policy.roles).filter((r) => r.startsWith('idea_'));
-    const r = await fn({ repo, store, dispatcher: ownDispatcher(store), go, ideaRoles, chat: own.chat });
+    const r = await fn({ repo, store, dispatcher: ownDispatcher(store, repo), go, ideaRoles, chat: own.chat });
     for (const p of r.planned) console.log(`  ${p.role.padEnd(12)} ${p.worker}: ~${Math.round(p.expectedInput / 1000)}k giriş${p.note ? ` (${p.note})` : ''}`);
     for (const l of r.lines) console.log(`  ${l}`);
     for (const f of r.files) console.log(`  yazıldı: ${f}`);
@@ -467,7 +473,7 @@ async function cmdLook(args: string[]): Promise<void> {
     const dir = path.resolve(c.repo, opt.shots ?? PLAY_DIR);
     const shots = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f)) : [];
     if (!shots.length) throw new TaskError(`no screenshots in ${dir}; run proofmill play first`);
-    return lookStep(c, shots, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(c.repo, DESIGN_FILE)), producerFamily: opt.producer ?? (readSettings().writer === 'sohbet' ? c.chat : c.dispatcher.pick('produce_medium').family) });
+    return lookStep(c, shots, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(c.repo, DESIGN_FILE)), producerFamily: opt.producer ?? (settingsFor(c.repo).writer === 'sohbet' ? c.chat : c.dispatcher.pick('produce_medium').family) });
   });
 }
 
@@ -490,10 +496,10 @@ async function cmdTeam(args: string[]): Promise<void> {
   const text = readIf(path.resolve(repo, opt.parts ?? 'docs/proofmill/parcalar.json'));
   if (!text) throw new TaskError('no parts found; write docs/proofmill/parcalar.json: [{"id":"giris","request":"...","risk":"low","ui":true,"after":[]}]');
   const parts = readParts(text);
-  const parallel = Number(opt.parallel ?? readSettings().parallel);
+  const parallel = Number(opt.parallel ?? settingsFor(repo).parallel);
   const store = Store.forProject(repo);
   try {
-    const dispatcher = ownDispatcher(store);
+    const dispatcher = ownDispatcher(store, repo);
     if ('dry' in opt) {
       for (const p of parts) {
         const w = dispatcher.pick(`produce_${p.risk ?? 'medium'}`);
@@ -569,10 +575,67 @@ function cmdNew(args: string[]): void {
   console.log(`created ${dir}\nnext: npm install there and commit package-lock.json, then proofmill gates --repo "${dir}" --check`);
 }
 
+/** proofmill kontrol --repo DIR [--base REF]: checks a small change against the state before it and pairs the screens. No model is called. */
+async function cmdCheck(args: string[]): Promise<void> {
+  const { opt } = parse(args);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'base']);
+  if (!opt.repo) throw new TaskError('usage: proofmill check --repo <dir> [--base REF]');
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const r = await smallCheck(repo, { since: opt.base, say: (l) => console.log(`… ${l}`) });
+  console.log(`${r.files.length} dosya değişti: ${r.files.slice(0, 8).join(', ')}${r.files.length > 8 ? ' …' : ''}`);
+  for (const g of r.gates) console.log(`${g.ok ? '✓' : '✗'} ${g.name}: ${g.note.split('\n')[0]}`);
+  if (r.page) {
+    console.log(`görüntü: ${r.changed.length} değişti, ${r.added.length} yeni, ${r.gone.length} kayboldu, ${r.same} aynı${r.changed.length ? `\n  bak: ${[...r.changed, ...r.added].join(', ')}` : ''}`);
+    console.log(`yan yana: ${r.page}`);
+  } else console.log('robot akışı yok; ekranlar karşılaştırılmadı');
+  console.log(r.ok ? 'bozulan deneme yok' : 'bu değişiklik bir şeyi bozdu; düzelt ya da geri al');
+  if (!r.ok) process.exitCode = 1;
+}
+
+/**
+ * proofmill uret --repo DIR --kind gorsel|metin (--out FILE "request" | --list FILE) [--ref a.png,b.png] [--dry]:
+ * pictures or texts by the model chosen for them. --list: [{"out":"img/a.png","request":"..."}], at most 8.
+ */
+async function cmdMake(args: string[]): Promise<void> {
+  const { opt, words } = parse(args, STEP_FLAGS);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'kind', 'out', 'list', 'ref', ...STEP_FLAGS]);
+  if (!['gorsel', 'metin'].includes(opt.kind) || !opt.list === !(opt.out && words)) throw new TaskError('usage: proofmill make --repo <dir> --kind <image|text> (--out FILE "request" | --list FILE) [--ref a.png,b.png] [--dry]');
+  let items: MakeItem[] = [{ out: opt.out, request: words }];
+  if (opt.list) {
+    try {
+      items = JSON.parse(readFileSync(opt.list, 'utf8')) as MakeItem[];
+    } catch (e) {
+      throw new TaskError(`--list: ${(e as Error).message}`);
+    }
+    if (!Array.isArray(items) || items.some((i) => typeof i?.out !== 'string' || typeof i.request !== 'string' || !i.request.trim())) throw new TaskError('--list must be [{"out":"file","request":"..."}]');
+  }
+  await step(opt.repo, opt, (c) => {
+    const own = settingsFor(c.repo).answers.set?.[opt.kind];
+    if (opt.kind === 'metin' && (!own || own === 'sohbet')) throw new TaskError('the texts are the chat\'s job here; write them yourself, or choose a model: modeller --repo <dir> --save "metin=claude"');
+    if (opt.kind === 'gorsel' && (own === 'sohbet' || own === 'yok')) throw new TaskError(own === 'yok' ? 'drawing is switched off for this project' : 'pictures are the chat\'s job here: use your own tool');
+    return makeStep(c, opt.kind as 'gorsel' | 'metin', items, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')), design: readIf(path.join(c.repo, DESIGN_FILE)), refs: opt.ref?.split(',').map((f) => path.resolve(f.trim())) }).catch((e: Error) => { throw e instanceof PolicyError ? e : new TaskError(e.message); });
+  });
+}
+
+/** proofmill modeller --repo DIR [--save] ["gorsel=gpt metin=claude kritik=claude:opus ..."]: the models of this project. */
+async function cmdModels(args: string[]): Promise<void> {
+  const { opt, words } = parse(args, ['save']);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'save']);
+  if (!opt.repo) throw new TaskError('usage: proofmill models --repo <dir> [--save] ["image=gpt text=claude critical=claude:opus backup=gemini ceiling=sonnet:medium ban=opus"]');
+  const repo = path.resolve(opt.repo);
+  if (!existsSync(repo)) throw new TaskError(`${repo} does not exist`);
+  assertAllowedProject(repo);
+  await projectModels(repo, { words, save: 'save' in opt });
+}
+
 const [cmd, ...rest] = firstNames(process.argv.slice(2));
 try {
 switch (cmd) {
   case 'setup': process.exitCode = await cmdSetup(rest); break;
+  case 'modeller': await cmdModels(rest); break;
+  case 'kontrol': await cmdCheck(rest); break;
+  case 'uret': await cmdMake(rest); break;
   case 'ekip': await cmdTeam(rest); break;
   case 'skills': await cmdSkills(rest[0]); break;
   case 'review': await cmdReview(rest); break;
@@ -592,7 +655,7 @@ switch (cmd) {
   case 'gates': cmdGates(rest); break;
   case 'tasks': cmdTasks(rest); break;
   default:
-    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | models --repo DIR | make --repo DIR --kind <image|text> | check --repo DIR | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
     process.exitCode = cmd ? 1 : 0;
 }
 } catch (e) {

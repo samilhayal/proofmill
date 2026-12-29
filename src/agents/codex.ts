@@ -1,6 +1,6 @@
 // Codex CLI `exec`. One adapter per CODEX_HOME so each ChatGPT account keeps its own quota.
 
-import { writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveLauncher } from './resolve.ts';
 import { findUsage, parseJsonLines } from './parse-util.ts';
@@ -54,12 +54,20 @@ function errorMessage(events: unknown[]): string | undefined {
 /** Tools a call that has everything in its prompt does not need. */
 const CODEX_TOOL_FEATURES = ['shell_tool', 'unified_exec', 'view_image', 'multi_agent'];
 
+/** Codex keeps what one session drew in a folder of its own. */
+function drawn(home: string, thread: string): string[] {
+  const dir = path.join(home, 'generated_images', path.basename(thread));
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).map((f) => path.join(dir, f)).sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
+}
+
 export function codexAdapter(id: string, codexHome: string): AgentAdapter {
   return {
     id,
     families: ['gpt'],
     familyOf: () => 'gpt',
     canResume: true,
+    canDraw: true,
     toolUse(line) {
       if (!line.includes('"item.')) return undefined;
       try {
@@ -95,7 +103,8 @@ export function codexAdapter(id: string, codexHome: string): AgentAdapter {
         '--ignore-user-config',
         ...(process.platform === 'win32' ? ['-c', 'windows.sandbox="elevated"'] : []),
         '-c', `web_search="${call.web ? 'live' : 'disabled'}"`,
-        ...[...CODEX_DISABLED_FEATURES, ...(call.toolFree ? CODEX_TOOL_FEATURES : [])].flatMap((f) => ['--disable', f]),
+        ...[...CODEX_DISABLED_FEATURES.filter((f) => !call.draw || f !== 'image_generation'), ...(call.toolFree ? CODEX_TOOL_FEATURES : [])].flatMap((f) => ['--disable', f]),
+        ...(call.draw ? ['--enable', 'image_generation'] : []),
         ...(call.images ?? []).flatMap((f) => ['-i', f]),
       ];
       if (call.schema) {
@@ -113,7 +122,7 @@ export function codexAdapter(id: string, codexHome: string): AgentAdapter {
       args.push('-'); // prompt from stdin
       return { command: launcher.command, args, stdin: call.prompt, outputFile, tempFiles };
     },
-    parse(run: RawRun): Parsed {
+    parse(run: RawRun, call: AgentCall): Parsed {
       const events = parseJsonLines(run.stdout);
       const text = (run.outputFileText ?? '').trim();
       const failure = errorMessage(events);
@@ -124,6 +133,7 @@ export function codexAdapter(id: string, codexHome: string): AgentAdapter {
         isError: failure !== undefined || text === '',
         errorMessage: failure,
         sessionId: started?.thread_id,
+        ...(call.draw && started?.thread_id ? { pictures: drawn(codexHome, started.thread_id) } : {}),
       };
     },
   };

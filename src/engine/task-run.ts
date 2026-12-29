@@ -307,7 +307,7 @@ export class TaskRun {
   }
 
   spent(): number {
-    return (this.store.db.prepare('SELECT COALESCE(SUM(COALESCE(input_tokens,0) + COALESCE(output_tokens,0)), 0) AS t FROM calls WHERE task_id = ?').get(this.taskId) as { t: number }).t;
+    return this.store.weightedTokens(this.taskId);
   }
 
   /** Whether a second model may still argue here: from medium risk on, while tokens are left for the work. */

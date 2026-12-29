@@ -9,12 +9,15 @@ import type { CallSite, DispatchResult, Dispatcher, Worker } from './dispatch.ts
 
 export interface Packet {
   prompt: string;
-  schema: JsonSchema;
+  /** Absent: the answer is free text. */
+  schema?: JsonSchema;
   timeoutMs: number;
   /** Research only: the agent may search and read the web, within this many tool uses. */
   webUses?: number;
   /** Pictures to look at; copied into the folder under these names. */
   images?: { file: string; name: string }[];
+  /** The answer is pictures, drawn by the account's own tool. */
+  draw?: boolean;
 }
 
 export async function packetWork(d: Dispatcher, w: Worker, p: Packet, site: CallSite): Promise<DispatchResult> {
@@ -31,7 +34,8 @@ export async function packetWork(d: Dispatcher, w: Worker, p: Packet, site: Call
       cwd: dir,
       disposableCwd: true,
       mode: 'read',
-      schema: p.schema,
+      ...(p.schema ? { schema: p.schema } : {}),
+      ...(p.draw ? { draw: true } : {}),
       timeoutMs: p.timeoutMs,
       toolFree: !web && !images.length,
       web,

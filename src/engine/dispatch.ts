@@ -10,7 +10,7 @@ import { openLedger, readCodexLimits, type Ledger } from '../store/ledger.ts';
 import type { AgentCall, AgentResult } from '../agents/types.ts';
 import { balance, checkPolicy, PolicyError, resolveRole, type Policy } from '../router/policy.ts';
 import { checkDailyCap } from '../router/budget.ts';
-import { readSettings, type Settings } from '../setup/settings.ts';
+import { settingsFor, type Settings } from '../setup/settings.ts';
 import { preflight, type Preflight } from '../agents/preflight.ts';
 import type { SpendKind, Store } from '../store/db.ts';
 import { gatedCall } from './call.ts';
@@ -95,9 +95,9 @@ async function inReadCopy<T>(cwd: string, fn: (dir: string) => Promise<T>): Prom
   return out;
 }
 
-/** The dispatcher of real runs: roles, daily caps and usage shares from the owner's settings. */
-export function ownDispatcher(store: Store): Dispatcher {
-  const s = readSettings();
+/** The dispatcher of real runs: roles, daily caps and usage shares from the owner's settings and the project's own choice of models. */
+export function ownDispatcher(store: Store, repo?: string): Dispatcher {
+  const s = settingsFor(repo);
   return policyDispatcher(store, checkPolicy(s.policy), defaultAgents(s.accounts), openLedger(), s);
 }
 

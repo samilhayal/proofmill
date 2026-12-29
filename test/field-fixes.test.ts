@@ -110,7 +110,7 @@ test('a rewritten test may not hide one softened case behind another red one', a
 test('a type fix that drops cases is not used', async () => {
   const tsc: Gate = { name: 'typecheck', kind: 'typecheck', cmd: process.execPath, args: ['-e', "const fs=require('node:fs');const f='test/slug.test.mjs';if(fs.existsSync(f)&&fs.readFileSync(f,'utf8').includes('itemIndex')){console.log(f+\"(5,3): error TS2339: Property 'itemIndex' does not exist\");process.exit(1)}"] };
   const two = `${RIGHT}test('slug keeps itemIndex', () => assert.equal(slug('A B'), 'a-b'));\n`;
-  const r = await run({ acceptance: acceptance(two), 'acceptance-types': () => ({ output: { files: [{ path: 'test/slug.test.mjs', content: RIGHT }] } }), produce: produce(), review: () => NONE }, { gates: [TEST, tsc] });
+  const r = await run({ acceptance: acceptance(two), 'tests-answer': () => ({ output: { answers: [{ accepted: true, why: '' }], edits: [], visible: [{ path: 'test/slug.test.mjs', content: RIGHT }], hidden: [] } }), produce: produce(), review: () => NONE }, { gates: [TEST, tsc] });
   assert.match(r.notes, /is not used: it drops test cases: slug keeps itemIndex/);
   assert.notEqual(r.report.status, 'tamamlandi');
 });
@@ -177,9 +177,9 @@ test('an unproven high finding waits for a decision instead of passing silently'
 test('invented fields in a new test go back to its writer before the lock', async () => {
   // A stand-in type checker: complains, in tsc's format, while the test uses a field that is not there.
   const tsc: Gate = { name: 'typecheck', kind: 'typecheck', cmd: process.execPath, args: ['-e', "const fs=require('node:fs');const f='test/slug.test.mjs';if(fs.existsSync(f)&&fs.readFileSync(f,'utf8').includes('itemIndex')){console.log(f+\"(5,3): error TS2339: Property 'itemIndex' does not exist\");process.exit(1)}"] };
-  const r = await run({ acceptance: acceptance(`${RIGHT}// itemIndex\n`), 'acceptance-types': (c) => { assert.match(c.prompt, /TS2339/); return { output: { files: [{ path: 'test/slug.test.mjs', content: RIGHT }] } }; }, produce: produce(), review: () => NONE }, { gates: [TEST, tsc] });
+  const r = await run({ acceptance: acceptance(`${RIGHT}// itemIndex\n`), 'tests-answer': (c) => { assert.match(c.prompt, /\[types\] test\/slug\.test\.mjs: .*TS2339/); return { output: { answers: [{ accepted: true, why: '' }], edits: [{ path: 'test/slug.test.mjs', find: '// itemIndex\n', replace: '' }], visible: [], hidden: [] } }; }, produce: produce(), review: () => NONE }, { gates: [TEST, tsc] });
   assert.equal(r.report.status, 'tamamlandi', r.notes);
-  assert.deepEqual(r.steps.slice(0, 2), ['acceptance', 'acceptance-types']);
+  assert.deepEqual(r.steps.slice(0, 2), ['acceptance', 'tests-answer']);
 });
 
 test('an account that cannot run commands is left out before any paid call', async () => {

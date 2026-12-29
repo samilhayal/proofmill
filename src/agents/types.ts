@@ -47,6 +47,8 @@ export interface AgentCall {
   web?: boolean;
   /** Pictures the agent must look at (absolute paths inside cwd). */
   images?: string[];
+  /** The account's own picture tool is open for this call (adapters with canDraw only). */
+  draw?: boolean;
   /** Continue this CLI session instead of starting cold (adapters with canResume only). */
   resumeSession?: string;
 }
@@ -71,6 +73,8 @@ export interface AgentResult {
   exitCode: number | null;
   timedOut: boolean;
   rateLimited: boolean;
+  /** Pictures the call drew, oldest first. */
+  pictures?: string[];
   /** Files a read-mode call changed. Present only when the engine caught a violation. */
   readOnlyViolation?: string[];
   /** Session id the CLI reported; a later call may continue it. */
@@ -110,6 +114,7 @@ export interface Parsed {
   structured?: unknown;
   usage: Usage;
   isError?: boolean;
+  pictures?: string[];
   sessionId?: string;
   /** Error text the CLI reported in its own output (not stderr). */
   errorMessage?: string;
@@ -129,6 +134,8 @@ export interface AgentAdapter {
   fixedEnv: Record<string, string>;
   /** True when resumeSession works for this CLI. */
   canResume?: boolean;
+  /** True when the CLI can draw pictures from the membership. */
+  canDraw?: boolean;
   /** Identity of the tool use one stdout line reports, if any (lines of one use share it). */
   toolUse?(line: string): string | undefined;
   build(call: AgentCall, tmpDir: string): Invocation;

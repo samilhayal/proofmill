@@ -39,6 +39,11 @@ kullanım seviyesi, günlük sınır, aynı anda kaç işçi, dokunulmayacak pro
 Kullanıcı her işi değiştirebilir (`kod=claude:opus*3`). Eşdeğer işlerde sırayı kullanım payı belirler; testte,
 denetimde ve zor kodda belirlemez. Yüksek efor hiçbir işte ilk seçenek değildir.
 
+**Model seçimi** geliştirme başlarken proje için de yapılır (`modeller --repo X`): resim, yazı, kritik iş, yedek sırası, üst sınır, yasak modeller.
+Proje tablosu `.proofmill/modeller.json` dosyasında durur, git'e girmez. Hesaplar, günlük sınır, engelli projeler ve yasaklar hep kurulumun
+bugünkü hâlinden gelir. Yasak ve üst sınır tablonun değil dağıtıcının işidir (`router/limits.ts`): elle değiştirilmiş ya da eski bir tablo da
+onları aşamaz. Aileler arası karşılaştırma üç düzeyle yapılır (`config/models.json`, `levels`); tanınmayan model en güçlü sayılır.
+
 ## Bir görevin akışı (`proofmill run`)
 
 Motor: `src/engine/task.ts` sırayı yürütür, aşamalar `src/engine/stages/` altında.
@@ -50,11 +55,12 @@ Motor: `src/engine/task.ts` sırayı yürütür, aşamalar `src/engine/stages/` 
    işinde kabulü yalnız robot akışları verir. Hata ayıklamada yeniden üretme testi ve kök neden.
    Ardından ağaçtaki her test ve akış kilitlenir.
    Orta riskten başlayarak ikinci model yazana neyi unuttuğunu ve neyi yanlış yazdığını söyler, yazan her maddeyi bir kez
-   kabul eder ya da gerekçeyle reddeder; hiçbir test zayıflatılamaz. Token tavanının %60'ı dolunca tartışma kapanır.
+   kabul eder ya da gerekçeyle reddeder; hiçbir test zayıflatılamaz. Testler tartışmadan önce atılabilir kopyada tip kontrolünden geçer;
+   tip hataları aynı cevapta düzelir. Düzeltmeler bütün dosya değil, küçük değişiklik olarak gelir (`tests/edits.ts`). Token tavanının %60'ı dolunca tartışma kapanır.
 3. **Üretim** (`produce`): işçi yazar, bütün kontroller taban ölçümüne göre koşar. Kontrollere
    her işte modelsiz bir temizlik kapısı dahildir (`gates/hygiene.ts`): bilinen güvenlik açıkları,
    kopyalanmış kod, kullanılmayan yeni dışa aktarım. Başarısız tur yalnız hata özetini alır; aynı
-   hata iki kez gelirse iş durur. Token tavanı: düşük 200k, orta 350k, yüksek 600k. İşçinin sınırı dolarsa
+   hata iki kez gelirse iş durur. Token tavanı: düşük 200k, orta 350k, yüksek 600k (önbellekli token onda bir sayılır). İşçinin sınırı dolarsa
    tablodaki sıradaki, aynı kopyada kaldığı yerden sürdürür; testleri yazan aile kodu devralmaz.
    Aynı projede iki ya da daha çok görevde takılınan kural sonraki işçiye baştan söylenir (`lessons.ts`, modelsiz).
 4. **Gizli testler** (`hidden`): üretilen commit'te koşar, geçmezse bir genelleme turu. Hata
@@ -149,7 +155,10 @@ kendi git ayarı ve kancalarıyla yapılır. Olmayan her durumda hiçbir dal oyn
 | `run <quick\|feature\|debug> --repo X [--risk] [--size S] [--ui] [--by sohbet\|isci] [--dry] "talep"` | Bir görev; `--dry` yalnız kimin çağrılacağını gösterir |
 | `ekip --repo X [--parts F] [--base REF] [--only a,b] [--parallel N] [--dry]` | Parçalar sırayla; `--parallel` ile aynı anda |
 | `done --repo X --task N "rapor"` | Sohbetin yazdığı kodu bekleyen göreve geri verir |
-| `play --repo X` | Robot kullanıcı: akışlar ve rastgele dokunmalar, telefon ve masaüstü boyunda |
+| `play --repo X` | Robot kullanıcı: akışlar ve rastgele dokunmalar, telefon ve masaüstü boyunda; kesilen, ezilen, erişilemeyen resim, yazı ve düğme |
+| `modeller --repo X [--save] ["seçimler"]` | Bu projenin modelleri |
+| `uret --repo X --kind gorsel\|metin` | Seçilen modelle resim ya da yazı |
+| `kontrol --repo X [--base REF]` | Küçük değişiklikten sonra: önceki ve şimdiki hâl, ekranlar yan yana, modelsiz |
 | `devam --repo X [--task N\|--ekip N]` | Yarıda kalan işi son biten aşamadan sürdürür |
 | `kurallar --repo X` | Planın hangi kuralının geçen denemesi var |
 | `deliver --repo X --task N\|--ekip N [--approved]` | Biten işi anlaşmadaki `Teslim:` satırına göre teslim eder |
@@ -163,13 +172,15 @@ Günlük kullanım komutla değil, Claude Code ya da Codex sohbetindeki `proofmi
 - Testlerini tek tek adlandırmayan bir koşucuda (vitest, pytest, go, cargo) kural eşlemesi dosyadaki adlara bakar; yalnız hepsi koşup geçtiyse sayar.
 - Kesilen bir denetim baştan yapılır; testle kanıtlanmış ama kaydı yetişmemiş bulgu görevi bekletir.
 
-- Yeni akış gerçek modelle ve gerçek uygulamayla ölçülmedi. Ölçü çalışan uygulama, süre ve token;
+- Akış bir gerçek uygulamada ölçüldü (2026-12-29); o ölçümden çıkan düzeltmeler ikinci bir işte henüz denenmedi. Ölçü çalışan uygulama, süre ve token;
   doğrudan tek modeli geçemezse Proofmill bırakılır.
 - Ekip modu ve tek üyelik düzeni senaryolu işçilerle denendi, gerçek modelle değil.
 - Testi olmayan projede çalışmaz; iskelet test altyapısını ilk günden ekler.
 - Robotun akışları tek bir çalışan uygulamayı paylaşır: verisini sunucuda tutan projede birbirini etkileyebilir. 4xx dönen
   her istek sorun sayılır. Yerel uygulamanın dışarıya yönlendirdiği (307/308) bir yazma isteği engellenmez.
 - Token tavanı turlar arasında bakılır, tek bir çağrıyı ortasında kesmez.
+- Robot yalnız bir akışın gittiği ekranı görür; canvas içine çizilen yazıyı okuyamaz.
+- Sohbetin kendi modeli tabloya bağlı değildir; motor onu seçemez, yalnız kendi başlattıklarını sınırlar.
 - Robot telefon uygulamasının yalnız web sürümünü dener.
 - Temizlik kapısı bir güvenlik tarayıcısının yerini tutmaz; bilinen birkaç kalıbı yakalar.
 - Sandbox yok; gizli testler gözden saklı ama erişilemez değil.

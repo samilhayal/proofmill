@@ -52,6 +52,26 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
    Üçünü kullanıcıya şık olarak sor; `gonder` derken ana dala giden her şeyin canlı siteyi kendiliğinden güncelleyebileceğini söyle.
    Var olan projede bu dosya yoksa yalnız bu satırla oluştur. Seçim kullanıcınındır, satırı kendin değiştirme. Son "tamam" buradadır; sonra dönmezsin.
 
+## Modeller: geliştirme başlarken
+
+Anlaşmadan sonra, ilk satır koddan önce, her yeni projede bir kez. `modeller --repo D` bugünkü tabloyu gösterir (token harcamaz).
+Tabloyu kısaca söyle ve sor: **aynı kalsın** (öneri) mi, **değiştireyim** mi. Değiştirecekse şu soruları şıklı sor, şıkları yalnız tablodaki
+hesap ve modellerden kur, önerin başta olsun:
+
+- **Resimleri kim çizsin?** `gorsel=gpt` (hesabın kendi resim aracı), `gorsel=sohbet` (senin aracın), `gorsel=yok`
+- **Uygulamanın yazılarını kim yazsın?** `metin=sohbet` ya da `metin=claude|gpt|gemini`
+- **Kritik iş** (ödeme, hesap, veri silme): `kritik=aile:model`
+- **Üst sınır:** bunun üstündeki hiçbir model ve efor sorulmadan kullanılmaz: `sinir=model:efor`. Proje, kurulumdaki sınırı yalnız düşürebilir; yükseltmek `setup.mjs` işidir
+
+Yedek sırasını (`yedek=gemini,claude`) ve hiç istemediği modelleri (`yasakmodel=opus`) da sorabileceğini söyle. Kaydet:
+`modeller --repo D --save "gorsel=gpt metin=claude kritik=claude:opus sinir=sonnet:medium"`. Kullanıcı bir işin modelini sonradan değiştirmek
+isterse aynı komut yalnız değişenle. Yasak her projede geçerli olsun derse `setup.mjs --save "yasakmodel=…"`; onu yalnız kurulum kaldırır.
+Motor yasağı ve sınırı her çağrıda kendisi uygular. **Sen de uy:** kendi başlattığın bir alt ajan, betik ya da araç da bu tabloya bağlıdır.
+Sınırın üstü gerekirse nedenini ve bedelini söyleyip sor.
+
+Resim ve yazı bu seçime göre `uret` ile yapılır, elle model çağırma: `uret --repo D --kind gorsel --out yol.png "istek"`, birden çoksa
+`--list F` (`[{"out":"…","request":"…"}]`, en çok 8, tek oturumda aynı üslup), örnek resim için `--ref a.png`. Yazı için `--kind metin`.
+
 ## Üretim
 
 1. **Kurulum.** Web: `new <klasör> --title "Ad"`, `npm install`, kilit dosyasını commit et. Telefon: `create-expo-app`,
@@ -100,9 +120,14 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
    bak, belirsizse şartnameyi netleştir. Motorun kendi kusuruysa kullanıcıya söyle.
 6. **Bütün.** `kurallar --repo D`: planın her kuralının geçen bir denemesi var mı. `play --repo D` akışları ve rastgele dokunmaları telefon ve masaüstü boyunda oynar. `look --repo D` görüntüleri
    plan ve kurallarla karşılaştırır; en çok iki düzeltme turu. Oyunda maçı sonuna kadar oynayan bir bot testi iste.
-7. **Teslim.** Çalışan uygulama, ekran görüntüleri, denenenler, **denenmeyenler**, bilinen eksikler, harcanan token.
+7. **Küçük değişiklik.** İş bittikten sonra kullanıcı bir ekranı, yazıyı ya da rengi değiştirtirse görev açma: değiştir, sonra
+   `kontrol --repo D`. Model çağırmaz; denemeleri ve robotu önceki hâl ile şimdiki hâlde koşar, bütün robot ekranlarını yan yana koyar.
+   Değişti dediği her resme bak: istemediğin bir ekran da değiştiyse düzelt. ✗ varken commit etme. Yeni bir ekran eklediysen
+   `proofmill.play.json` dosyasına oraya giden bir akış ve `shot` ekle; robot gitmediği ekranı göremez. Kural, veri ya da para
+   değişiyorsa bu yol yetmez: `run`.
+8. **Teslim.** Çalışan uygulama, ekran görüntüleri, denenenler, **denenmeyenler**, bilinen eksikler, harcanan token.
 
-Token tavanı: düşük 200k, orta 350k, yüksek 600k. Yeni akış gerçek modelle ölçülmedi; kesin sayı verme.
+Token tavanı: düşük 200k, orta 350k, yüksek 600k; önbellekten okunan token onda bir sayılır. Kesin süre ve token sözü verme.
 Veritabanı: cihazda SQLite en basitidir; Docker var sayma; sunucu gerekirse seçenekleri anlaşmada sun.
 
 ## Durum ve işler
