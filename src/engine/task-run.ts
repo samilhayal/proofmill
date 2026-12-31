@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CALL_TIMEOUT_MS, TALK_UNTIL, TASK_TOKEN_CAP } from '../router/budget.ts';
+import { CALL_TIMEOUT_MS, PROJECT_LIMIT, TALK_UNTIL, TASK_TOKEN_CAP } from '../router/budget.ts';
 import { buildRepoMap } from '../context/repomap.ts';
 import { compareOtherGate, compareToBaseline, type Baseline } from '../gates/baseline.ts';
 import { checkNewDependencies } from '../gates/deps.ts';
@@ -40,7 +40,7 @@ export interface Checked {
 const RISK_ORDER: Risk[] = ['low', 'medium', 'high'];
 const FORMAT_FAILURE = /answer is not JSON|^schema:/;
 const DAILY_CAP = / daily (call|token) cap reached/;
-const limitReached = (r: { reason: string; result?: { rateLimited: boolean } }) => r.result?.rateLimited === true || DAILY_CAP.test(r.reason);
+const limitReached = (r: { reason: string; result?: { rateLimited: boolean } }) => r.result?.rateLimited === true || DAILY_CAP.test(r.reason) || r.reason.startsWith(PROJECT_LIMIT);
 
 export const TAKEOVER = `Another worker started this and had to stop. Its unfinished changes are already in this
 directory: look at them first, keep what is right and go on from there.`;

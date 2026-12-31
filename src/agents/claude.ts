@@ -2,7 +2,7 @@
 
 import { resolveLauncher } from './resolve.ts';
 import { extractJson, findUsage, schemaInstruction } from './parse-util.ts';
-import type { AccountLimits, AgentAdapter, AgentCall, Invocation, LimitWindow, Parsed, RanOn, RawRun } from './types.ts';
+import type { AccountLimits, AgentAdapter, AgentCall, Invocation, LimitWindow, Parsed, RanOn, RawRun, Usage } from './types.ts';
 
 const READ_TOOLS = ['Read', 'Grep', 'Glob'];
 const WRITE_TOOLS = [...READ_TOOLS, 'Edit', 'Write'];
@@ -31,6 +31,18 @@ export function claudeLimits(stdout: string): AccountLimits | undefined {
   };
   const [primary, secondary] = [win('five_hour', 300), win('seven_day', 10_080)];
   return primary || secondary ? { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) } : undefined;
+}
+
+/** What the answers so far have used. One answer comes in several lines that repeat its numbers. */
+export function claudeSpent(stdout: string): Usage | undefined {
+  const seen = new Map<string, Record<string, unknown>>();
+  for (const e of events(stdout, 'assistant')) {
+    const m = e.message as { id?: unknown; usage?: Record<string, unknown> } | undefined;
+    if (typeof m?.id === 'string' && m.usage) seen.set(m.id, m.usage);
+  }
+  if (!seen.size) return undefined;
+  const sum = (key: string) => [...seen.values()].reduce((n, u) => n + (typeof u[key] === 'number' ? u[key] : 0), 0);
+  return { inputTokens: sum('input_tokens') + sum('cache_creation_input_tokens'), cachedInputTokens: sum('cache_read_input_tokens'), outputTokens: sum('output_tokens'), estimated: false };
 }
 
 /** The model of the last answer. Small helper calls the CLI makes on its own are not the worker. */
@@ -81,6 +93,7 @@ export function claudeAdapter(): AgentAdapter {
     },
     limitsIn: claudeLimits,
     ranOn: claudeRanOn,
+    meter: () => claudeSpent,
     // Files the worker read are in the stream too; a file about quotas is not a limit.
     failureText: (stdout) => [...events(stdout, 'result'), ...events(stdout, 'rate_limit_event').filter((e) => (e.rate_limit_info as { status?: string } | undefined)?.status === 'rejected')].map((e) => JSON.stringify(e)).join('\n') || (stdout.includes('"type":"system"') ? '' : stdout),
     parse(run: RawRun): Parsed {
@@ -95,10 +108,14 @@ export function claudeAdapter(): AgentAdapter {
         }
       }
       const text = typeof doc.result === 'string' ? doc.result : '';
+      const usage = findUsage(doc.usage) ?? { estimated: true };
+      // Writing the cache is new input too, and Claude reports it apart.
+      const written = (doc.usage as { cache_creation_input_tokens?: unknown } | undefined)?.cache_creation_input_tokens;
+      if (usage.inputTokens !== undefined && typeof written === 'number') usage.inputTokens += written;
       return {
         text,
         structured: doc.structured_output,
-        usage: findUsage(doc.usage) ?? { estimated: true },
+        usage,
         isError: doc.is_error === true || doc.subtype === 'error',
       };
     },

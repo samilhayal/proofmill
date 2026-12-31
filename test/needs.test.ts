@@ -3,7 +3,7 @@ import './own-settings.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Dispatcher, Worker, WorkerCall } from '../src/engine/dispatch.ts';
@@ -61,7 +61,7 @@ test('needs: only the approved list counts, a worker copy sees it, and a copy ha
   git(dir, 'worktree', 'add', '-q', '--detach', copy);
   mkdirSync(path.join(copy, '.proofmill'), { recursive: true });
   writeFileSync(path.join(copy, '.proofmill', 'ihtiyac.json'), JSON.stringify({ criteria: [{ name: 'Kolay', good: 'her zaman geçer bu' }] }));
-  assert.equal(path.resolve(homeOf(copy)), path.resolve(dir));
+  assert.equal(realpathSync.native(homeOf(copy)), realpathSync.native(dir)); // Windows may name one folder two ways
   assert.match(needsSection(copy), /en çok 3 adımda/);
   assert.equal(waivers(copy).get('magaza'), 'mağazaya çıkmayacak');
   writeFileSync(path.join(dir, '.proofmill', 'ihtiyac.json'), '{');

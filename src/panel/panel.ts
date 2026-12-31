@@ -26,6 +26,7 @@ import { openLedger, readCodexLimits, usedNow } from '../store/ledger.ts';
 
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html');
 const DOOR = path.join(path.dirname(PAGE), 'giris.html');
+const HOW = path.join(path.dirname(PAGE), 'how.html');
 const ICON = path.join(path.dirname(PAGE), 'icon.png');
 
 export type PartState = 'bitti' | 'suruyor' | 'takildi' | 'bekliyor';
@@ -242,6 +243,7 @@ export async function openPanel(first: string, o: { port: number; phone?: Outsid
     if (at.pathname === '/modeller') { models().then((f) => json(200, jobChoices(repo, f))).catch(failed); return; }
     try {
       if (at.pathname === '/') res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(PAGE));
+      else if (at.pathname === '/how') res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(HOW));
       else if (at.pathname === '/durum') res.writeHead(200, { ...head, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(panelState(repo)));
       else if (at.pathname === '/ihtiyac') json(200, choices(repo));
       else if (at.pathname === '/projeler') json(200, overview(projects(first)));

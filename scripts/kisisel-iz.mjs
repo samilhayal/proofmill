@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const git = (...a) => spawnSync('git', a, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 }).stdout ?? '';
 // The licence line and the project's own public address name their owner on purpose.
-const open = (s) => s.replace(/^\+?Copyright \(c\) \d{4} [\w-]+\r?$/gm, '').replace(/github\.com\/[\w-]+\/proofmill(?![\w-])/g, '');
+const open = (s) => s.replace(/^\+?Copyright \(c\) \d{4} [\w-]+\r?$/gm, '').replace(/github(?:\.com\/|:)[\w-]+\/proofmill(?![\w-])/g, '');
 const plain = (s) => open(s).toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
 
 const name = git('config', 'user.name').trim();

@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { JsonSchema } from '../agents/types.ts';
 import { assemblePrompt } from '../context/assemble.ts';
-import { CALL_TIMEOUT_MS } from '../router/budget.ts';
+import { CALL_TIMEOUT_MS, PROJECT_LIMIT } from '../router/budget.ts';
 import { PolicyError } from '../router/policy.ts';
 import { redactSecrets } from '../security/redact.ts';
 import { COMPUTER } from '../gates/fault.ts';
@@ -205,6 +205,8 @@ export async function runNight(o: NightOptions): Promise<NightReport> {
   };
 
   const late = () => now() >= until;
+  /** The owner's token limit is reached: sleeping does not help, only the owner does. */
+  let spentUp = false;
   /** Runs parts to their end, sleeping through full accounts. */
   const work = async (go: () => Promise<TeamReport>): Promise<TeamReport> => {
     let r = await go();
@@ -215,6 +217,13 @@ export async function runNight(o: NightOptions): Promise<NightReport> {
       risky ||= r.parts.some((p) => p.task?.risk === 'high');
       const sick = r.paused ? r.parts.map((p) => (p.ok ? '' : p.task?.paused ?? p.note)).find((x) => x.startsWith(COMPUTER)) : undefined;
       note(`${r.parts.filter((p) => p.ok).length}/${r.parts.length} parça birleşti${r.paused ? (sick ? `; ${sick}` : '; hesap doldu') : ''}`);
+      const limit = r.paused ? r.parts.map((p) => (p.ok ? '' : p.task?.paused ?? p.note)).find((x) => x.startsWith(PROJECT_LIMIT)) : undefined;
+      if (limit) {
+        spentUp = true;
+        note('projenin token sınırı doldu; iş durdu');
+        owner.push(`projenin token sınırı doldu, iş kaldığı yerde bekliyor. Sürsün istersen sınırı artır (limit --repo "${o.repo}" +500k), sonra devam`);
+        return r;
+      }
       if (sick) owner.push(`${sick} (${clock()}); düzelince iş kendiliğinden sürer`);
       if (!r.paused || late()) return r;
       // The moment an account opens again is known; until then nobody is awake.
@@ -271,6 +280,7 @@ export async function runNight(o: NightOptions): Promise<NightReport> {
     note(`başladı: ${parts.length} parça`);
     let r = await work(() => o.start({ parts, base: o.base }));
     for (let fixes = 0, lifts = 0; !late();) {
+      if (spentUp) break;
       const again = await settle(r);
       if (late()) break;
       if (again.length) {

@@ -73,10 +73,9 @@ export function compareToBaseline(before: Baseline, after: GateResult): Baseline
     return verdict({ blocking: true, newFailures: after.tests.failedNames, reason: `${after.tests.failed} test(s) broke` });
   }
 
-  // Red before and after: compare by name.
-  const was = new Set(before.failedNames ?? []);
-  const now = new Set(after.tests.failedNames);
-  const namesKnown = was.size === (before.failed ?? -1) && now.size === after.tests.failed && (was.size > 0 || now.size > 0);
+  // Red before and after: compare by name. Two files may hold a test of the same name, so names are counted.
+  const [was, now] = [before.failedNames ?? [], after.tests.failedNames];
+  const namesKnown = was.length === (before.failed ?? -1) && now.length === after.tests.failed && (was.length > 0 || now.length > 0);
   if (!namesKnown) {
     return verdict({
       blocking: true,
@@ -84,12 +83,14 @@ export function compareToBaseline(before: Baseline, after: GateResult): Baseline
       reason: `red before (${before.failed ?? '?'} failed) and after (${after.tests.failed} failed), but the runner does not name every failure; cannot tell new breakage from old`,
     });
   }
-  const newFailures = [...now].filter((n) => !was.has(n));
+  const times = (list: string[], n: string) => list.filter((x) => x === n).length;
+  const names = (list: string[]) => [...new Set(list)];
+  const newFailures = names(now).filter((n) => times(now, n) > times(was, n));
   return verdict({
     blocking: newFailures.length > 0,
     newFailures,
-    fixed: [...was].filter((n) => !now.has(n)),
-    stillFailing: [...now].filter((n) => was.has(n)),
+    fixed: names(was).filter((n) => !now.includes(n)),
+    stillFailing: names(now).filter((n) => was.includes(n)),
     reason: newFailures.length ? `${newFailures.length} newly broken test(s)` : 'only tests that were already red still fail',
   });
 }

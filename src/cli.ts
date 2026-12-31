@@ -11,7 +11,7 @@ import { loadRegistry, readCached, SKILL_CACHE, syncSkills } from './skills/regi
 import { runReview } from './engine/review.ts';
 import { PolicyError } from './router/policy.ts';
 import { detect } from './setup/detect.ts';
-import { hasSettings, projectFile, readSettings, settingsFor, SettingsError, writerFor } from './setup/settings.ts';
+import { hasSettings, projectFile, readSettings, settingsFor, SETUP, SettingsError, writerFor } from './setup/settings.ts';
 import { foundLines, projectModels, runSetup } from './setup/setup.ts';
 import { buildRepoMap } from './context/repomap.ts';
 import { ideaStep, lookStep, makeStep, planCheckStep, type MakeItem, researchStep, type ResearchKind, type StepContext, type StepResult } from './engine/steps.ts';
@@ -40,7 +40,7 @@ import { firstNames } from './words.ts';
 import { GENRES, today, trendPack } from './trend/trend.ts';
 import { makeGit } from './engine/task-run.ts';
 import { chainWarnings, readParts, resumeTeam, runTeam, type TeamReport } from './engine/team.ts';
-import { assertAllowedProject, resumeTask, runTask, TaskError, type Mode, type TaskReport } from './engine/task.ts';
+import { assertAllowedProject, reportClosed, resumeTask, runTask, TaskError, type Mode, type TaskReport } from './engine/task.ts';
 import { Store, type Risk } from './store/db.ts';
 import { CALL_TIMEOUT_MS, localMidnightUtc, MODE_BUDGET, TASK_BUDGET, TASK_TOKEN_CAP } from './router/budget.ts';
 import { openLedger, readCodexLimits, usedNow } from './store/ledger.ts';
@@ -105,6 +105,35 @@ function flags(args: string[]): Record<string, string> {
 }
 
 /**
+ * proofmill limit --repo <dir> [2m | +500k | off]: the most tokens all models together may use in this
+ * project from now on. Without an amount it shows where the project stands. No model is called.
+ */
+function cmdLimit(args: string[]): void {
+  const repo = flags(args).repo;
+  const at = args.indexOf('--repo');
+  const amount = args.filter((_, i) => i !== at && i !== at + 1)[0];
+  if (!repo) throw new TaskError('usage: proofmill limit --repo <dir> [2m | +500k | off]');
+  const dir = path.resolve(repo);
+  assertAllowedProject(dir);
+  const store = Store.forProject(dir);
+  try {
+    if (amount === 'off' || amount === 'kapat') store.setTokenLimit(undefined);
+    else if (amount !== undefined) {
+      const m = /^(\+?)(\d+(?:[.,]\d+)?)([km]?)$/i.exec(amount);
+      const n = m ? Math.round(Number(m[2].replace(',', '.')) * (m[3].toLowerCase() === 'm' ? 1e6 : m[3] ? 1e3 : 1)) : 0;
+      if (n < 1_000) throw new TaskError(`"${amount}" is no amount; e.g. 2m, 750k, +500k, off`);
+      if (m![1] && !store.tokenLimit()) throw new TaskError('there is no limit to raise yet; set one: limit --repo <dir> 2m');
+      store.setTokenLimit(n, !!m![1]);
+    }
+    const l = store.tokenLimit();
+    const k = (x: number) => `${Math.round(x / 1000)}k`;
+    console.log(l ? `token sınırı ${k(l.tokens)} · kullanılan ${k(l.used)} · kalan ${k(Math.max(0, l.tokens - l.used))}. Dolunca iş durur ve bekler; bu sohbetin kendi tokenı sayılmaz.` : 'bu projede token sınırı yok');
+  } finally {
+    store.close();
+  }
+}
+
+/**
  * proofmill gates --repo <dir> [--check] [--save]: the checks the engine will run in a project
  * (UAEF: gates are confirmed by the owner, not guessed silently). --check runs each once on the
  * current tree; --save writes the detected list to proofmill.gates.json so it stays fixed.
@@ -143,13 +172,13 @@ function cmdGates(args: string[]): void {
 }
 
 /**
- * proofmill tasks --repo <dir> [--abandon N]: the project's tasks and their state. A task still
+ * proofmill tasks --repo <dir> [--abandon N --why "..."]: the project's tasks and their state. A task still
  * "running" with no recent call was probably cut off (window closed, machine slept).
  */
 function cmdTasks(args: string[]): void {
   const opt = flags(args);
   if (!opt.repo) {
-    console.log('usage: proofmill tasks --repo <dir> [--abandon N]');
+    console.log('usage: proofmill tasks --repo <dir> [--abandon N --why "why it is closed"]');
     process.exitCode = 2;
     return;
   }
@@ -172,10 +201,14 @@ function cmdTasks(args: string[]): void {
       const row = store.db.prepare('SELECT status FROM tasks WHERE id = ?').get(id) as { status: string } | undefined;
       const cp = checkpointOf(store, 'task', id);
       if (!row) console.log(`no task ${id}`);
-      else if (cp?.data.paused && !cp.busy) dropCheckpoint(store, 'task', id), console.log(`task ${id} (${row.status}) closed; devam no longer offers it, its branch is kept`);
+      else if (cp?.data.paused && !cp.busy) reportClosed(repo, store, id, opt.neden ?? ''), dropCheckpoint(store, 'task', id), console.log(`task ${id} (${row.status}) closed; devam no longer offers it, its branch is kept`);
       else if (row.status !== 'running' && row.status !== 'pending') console.log(`task ${id} is ${row.status}; only a running task can be abandoned`);
       else if (cp ? cp.busy : lastActivity(id) >= staleBefore) console.log(`task ${id} may still be running, so it is not abandoned`);
-      else if (store.abandonTask(id)) dropCheckpoint(store, 'task', id), console.log(`task ${id} marked basarisiz (abandoned); its branch, if any, is kept`);
+      else if (store.abandonTask(id)) {
+        const file = reportClosed(repo, store, id, opt.neden ?? '');
+        dropCheckpoint(store, 'task', id);
+        console.log(`task ${id} marked basarisiz (abandoned); its branch, if any, is kept; report: ${file}`);
+      }
       else console.log(`task ${id} finished meanwhile; nothing changed`);
       return;
     }
@@ -901,8 +934,8 @@ async function cmdDoctor(mayAsk: boolean): Promise<void> {
     const accounts = u.agent.startsWith('pool:') ? own!.policy.pools[u.agent.slice(5)].accounts : [u.agent];
     for (const f of found) if (accounts.includes(f.id) && f.signedIn && !f.models.includes(u.model)) gone.add(`${f.id}: ${u.model}`);
   }
-  if (gone.size) console.log(`artık listede olmayan model: ${[...gone].join(', ')}; yeniden kur: node setup.mjs`);
-  if (!own) console.log('kurulum yapılmamış: node setup.mjs');
+  if (gone.size) console.log(`artık listede olmayan model: ${[...gone].join(', ')}; yeniden kur: ${SETUP}`);
+  if (!own) console.log(`kurulum yapılmamış: ${SETUP}`);
   const tried = found.filter((f) => f.works);
   if (gone.size || found.some((f) => !f.signedIn) || (tried.length && !tried.some((f) => f.works!.ok))) process.exitCode = 1;
 }
@@ -1067,8 +1100,9 @@ switch (cmd) {
   case 'look': await cmdLook(rest); break;
   case 'gates': cmdGates(rest); break;
   case 'tasks': cmdTasks(rest); break;
+  case 'limit': cmdLimit(rest); break;
   default:
-    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | needs --repo DIR | models --repo DIR | make --repo DIR --kind <image|text> | check --repo DIR | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | leftovers --repo DIR | github --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | needs --repo DIR | models --repo DIR | make --repo DIR --kind <image|text> | check --repo DIR | gates --repo DIR | tasks --repo DIR | limit --repo DIR | continue --repo DIR | rules --repo DIR | leftovers --repo DIR | github --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
     process.exitCode = cmd ? 1 : 0;
 }
 } catch (e) {

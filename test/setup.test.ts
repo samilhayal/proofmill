@@ -330,3 +330,28 @@ test('a project the owner took off the blocked list by hand does not come back w
     assert.deepEqual([readSettings(file).blockedProjects, readSettings(file).answers.block], [['Yasakli'], ['Yasakli']]);
   });
 });
+
+test('one command: the program leaves the npm cache for a lasting place; an update keeps what it saved, another folder is never emptied', async () => {
+  const { fromCache, settle } = await import(new URL('../src/setup/settle.mjs', import.meta.url).href);
+  assert.equal(fromCache('C:\\npm\\_npx\\1\\node_modules\\proofmill'), true);
+  assert.equal(fromCache('/home/x/proofmill'), false);
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'proofmill-settle-'));
+  const put = (f: string, text: string) => { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), text); };
+  try {
+    put('from/package.json', '{"name":"proofmill"}');
+    put('from/src/cli.ts', 'new');
+    assert.deepEqual(settle(path.join(dir, 'from'), path.join(dir, 'app')), { updated: false });
+    put('app/.proofmill/note', 'mine');
+    put('app/src/old.ts', 'gone in the new version');
+    put('from/src/cli.ts', 'newer');
+    assert.deepEqual(settle(path.join(dir, 'from'), path.join(dir, 'app')), { updated: true });
+    assert.equal(readFileSync(path.join(dir, 'app/src/cli.ts'), 'utf8'), 'newer');
+    assert.equal(readFileSync(path.join(dir, 'app/.proofmill/note'), 'utf8'), 'mine');
+    assert.ok(!existsSync(path.join(dir, 'app/src/old.ts')));
+    put('other/photo.jpg', 'x');
+    assert.throws(() => settle(path.join(dir, 'from'), path.join(dir, 'other')), /holds something else/);
+    assert.ok(existsSync(path.join(dir, 'other/photo.jpg')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -111,14 +111,14 @@ Resim ve yazı bu seçime göre `uret` ile yapılır, elle model çağırma: `ur
      Auth, ödeme, veri silme, migration: `high`. Hata: `debug`. Çok küçük: `quick --risk low --size S`.
    - Testler ve robot akışları yazılınca çıktıda `MASA` satırı ve `.proofmill/masa/task-N.md` belirir. Oku, yalnız orada yazan
      klasörde çalış, sonra `done --repo D --task N "ne değişti, ne koştun, ne kaldı"`. Hata dönerse aynı masaya düşer.
-   - Orta ve yüksek riskte modeller kendiliğinden tartışır: ikinci model testleri yazana "neyi unuttun?" der, kodu iki model
-     ayrı denetler, birinin gösteremediği bulguyu öteki çürütmeye çalışır. Oy yoktur, çalışan test karar verir. Küçük işte kapalıdır.
+   - İkinci model yalnız gereken yerde çalışır: yüksek riskte testleri yazana "neyi unuttun?" der ve kodu ikinci kez denetler; orta riskte
+     yalnız ilk denetçinin gösteremediği ciddi bulguya bakar. Oy yoktur, çalışan test karar verir. Küçük işte kapalıdır.
    - `--rules` parçanın karşılayacağı kurallardır (ekipte `"rules":["K1"]`): numarasını taşıyan geçen bir deneme yoksa iş bitmiş sayılmaz.
    - Aynı hata iki kez dönerse başka bir model kodun mu planın mı yanlış olduğunu söyler. "Plana dönüyor" (ekipte `plana-dondu`)
      çıkarsa: planı önerilen cümleyle düzelt, `plan-check` ile denetlet, commit et, parçayı yeniden başlat. Bunu parça başına bir kez
      kendin yap; ikinci kez dönerse ya da karar kullanıcınınsa (zevk, para, kapsam) şık olarak kullanıcıya götür.
    - Rapordaki "Yazanın verdiği kararlar"dan uygun olanı `kararlar.md` dosyasına ekle; ekipte sonraki parçalar bunları zaten görür.
-   - Testler kilitlidir; plan ve kararlar da. Yanlış test bulursan değiştirme, raporunda itiraz et; yazan aile bir kez karar verir.
+   - Testler kilitlidir; plan ve kararlar da. Yanlış test bulursan değiştirme, raporunda itiraz et; yazan aile karar verir (iş başına en çok üç itiraz).
    - Kodu kimin yazacağı kurulumdan gelir; tek iş için `--by sohbet` ya da `--by isci` yaz.
 4. **Sıra ve ekip.** Parçaları sırayla yaptır: tutarlılık hızdan önemlidir. Temeli (veri biçimi, tasarım, ana ekranlar) tek model
    yazar. Aynı anda yazdırmak istisnadır: yalnız dosyası, verisi ve ekranı gerçekten ayrı iki parça için, `--parallel 2` ile.
@@ -152,6 +152,9 @@ Resim ve yazı bu seçime göre `uret` ile yapılır, elle model çağırma: `ur
    değişiyorsa bu yol yetmez: `run`.
 8. **Teslim.** Çalışan uygulama, ekran görüntüleri, denenenler, **denenmeyenler**, bilinen eksikler, harcanan token.
 
+**Projenin token sınırı.** Anlaşmada parça sayısı × 250k öner, tek satırla yaz; kullanıcı kabul edince `limit --repo D 2m` ile koy. Dolunca iş
+hata vermez, bekler: kullanıcıya söyle, o isterse `limit --repo D +500k`, sonra `devam`. Kendiliğinden artırma. Bu sohbetin token'ı sayılmaz.
+
 Token tavanı: düşük 200k, orta 350k, yüksek 600k; önbellekten okunan token onda bir sayılır. Kesin süre ve token sözü verme.
 Veritabanı: cihazda SQLite en basitidir; Docker var sayma; sunucu gerekirse seçenekleri anlaşmada sun.
 
@@ -160,13 +163,14 @@ Veritabanı: cihazda SQLite en basitidir; Docker var sayma; sunucu gerekirse se�
 - "Ne durumda, kim ne yapıyor, ne kadar kaldı": arka planda `panel --open` (bütün projeler tek sayfada; zaten açıksa yenisini başlatma). Bu bilgisayarda açılan, küçük bir sayfa; kullanıcı orada kriterleri ve hangi işi hangi modelin yaptığını değiştirebilir: parçalar, çalışan modeller,
   hesap doluluğu, puanlar, olaylar. Token harcamaz. `ekip` ya da `gece` başlatırken sormadan bir kez aç, adresini tek satırla söyle; sohbet sürerken o kendi penceresinde yenilenir.
   Yasaklı ya da sınır üstü modeli yalnız kullanıcı, panelde, uyarıyı görerek açar; sen açma, panele istek gönderme.
-  Telefondan izlemek isterse `--phone`: telefona bir şey kurulmaz. Şifreyi kullanıcı bilgisayardaki sayfada, "Telefon" bölümünde kendisi yazar; sen sorma, yazma, sohbete isteme. İlk seferde
+  Telefondan izlemek isterse `--phone`: telefona bir şey kurulmaz. Şifreyi kullanıcı bilgisayardaki sayfada, Ayarlar altındaki "Telefon" bölümünde kendisi yazar; sen sorma, yazma, sohbete isteme. İlk seferde
   Tailscale hesabında izin vermesi gerekir (sayfada bağlantısı çıkar). Sonra adresi tıklanır bağlantı olarak ver; bilgisayar uyanık kalmalı. Adres internete açıktır, bunu başta söyle.
 - "proofmill durum" ya da "fabrika durum": `status`. Hangi hesap ne kadar dolu, ne zaman sıfırlanıyor, bugün günlük sınırın ne kadarı gitti, süren iş. `doctor`
   hesapların girişini, modellerini ve komut çalıştırıp dosya yazabildiğini token harcamadan dener.
 - "proofmill işler" ya da "fabrika işler": `tasks --repo D`. "cut off" ya da "stopped by a limit" yarıda kalmıştır.
 - "devam et", "proofmill devam": `devam --repo D` son biten aşamadan, yarım dosyalarla sürdürür; biten aşamaların model çağrıları tekrarlanmaz.
-  Uzun bir iş kesildiyse yeniden başlatma, önce bunu dene. Arka planda başlat. `tasks --abandon N` kapatır, dal durur.
+  Uzun bir iş kesildiyse yeniden başlatma, önce bunu dene. Arka planda başlat. `tasks --abandon N --why "neden"` kapatır, dal durur; nedeni
+  hep yaz, rapora girer. Takıldı diye kapatmadan önce raporu oku ve `devam`ı dene.
 
 ## Sınırlar
 

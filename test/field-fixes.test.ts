@@ -85,6 +85,49 @@ test('a wrong locked test is corrected once by its writer and the right code pas
   assert.match(r.testFile, /'hello-world'/);
 });
 
+test('a second wrong test can be disputed too, and the judge sees the files the test uses', async () => {
+  // The real case of 2026-12-29: one claim was heard, the next wrong test locked the task for good.
+  const two = (a: string, b: string) => `${HEAD}test('slug joins words with dashes', () => assert.equal(slug('Hello World'), '${a}'));\ntest('slug of three words', () => assert.equal(slug('A B C'), '${b}'));\n`;
+  let round = 0;
+  const asked: string[] = [];
+  const r = await run({
+    acceptance: acceptance(two('hello_world', 'a_b_c')),
+    'test-dispute': (c) => { asked.push(c.prompt); return { output: { upheld: true, reason: 'dashes', files: [{ path: 'test/slug.test.mjs', content: two('hello-world', asked.length > 1 ? 'a-b-c' : 'a_b_c') }] } }; },
+    produce: (c) => { writeFileSync(path.join(c.cwd, 'slug.mjs'), `${GOOD}// ${round++}\n`); return { text: `TEST_WRONG: test/slug.test.mjs:${round + 3} - dashes, not underscores` }; },
+    review: () => NONE,
+  });
+  assert.equal(r.report.status, 'tamamlandi', r.notes);
+  assert.deepEqual(r.steps, ['acceptance', 'produce-0', 'test-dispute', 'produce-1', 'test-dispute', 'review']);
+  assert.match(asked[0], /<project_files>[\s\S]*## slug\.mjs\nexport const slug = \(s\) => s;/);
+});
+
+test('when the third model blames a locked test, its writer corrects it and the finished code is kept', async () => {
+  const r = await run({
+    acceptance: acceptance(WRONG), produce: produce(GOOD),
+    'plan-return': () => ({ output: { cause: 'test', where: 'test/slug.test.mjs:4', problem: 'wants an underscore', who_decides: 'planner', suggestion: 'expect hello-world' } }),
+    'test-dispute': () => ({ output: { upheld: true, reason: 'dashes', files: [{ path: 'test/slug.test.mjs', content: RIGHT }] } }),
+    review: () => NONE,
+  });
+  assert.equal(r.report.status, 'tamamlandi', r.notes);
+  assert.equal(r.report.replan, undefined);
+});
+
+test('a hidden test that is wrong is corrected by its writer; one that only gets softer is not', async () => {
+  const bad = HIDDEN.replace('a-longer-title', 'a_longer_title');
+  const go = (content: string) => run({
+    acceptance: () => ({ output: { visible: [{ path: 'test/slug.test.mjs', content: RIGHT }], hidden: [{ path: 'test/slug.hidden.test.mjs', content: bad }], notes: '' } }),
+    'produce-hidden': produce(`${GOOD}// general\n`), produce: produce(GOOD),
+    'hidden-dispute': () => ({ output: { upheld: true, reason: 'secret: a_longer_title', files: [{ path: 'test/slug.hidden.test.mjs', content }] } }),
+    review: () => NONE,
+  });
+  const right = await go(HIDDEN);
+  assert.equal(right.report.status, 'tamamlandi', right.notes);
+  assert.doesNotMatch(right.notes, /a_longer_title/, 'nothing about the hidden test gets out');
+  const soft = await go(`${HEAD}test('slug works for any title', () => assert.equal(typeof slug('A Longer Title'), 'string'));\n`);
+  assert.equal(soft.report.status, 'dogrulanmadi');
+  assert.match(soft.notes, /pass without the change/);
+});
+
 test('a dispute may not weaken the test: dropped cases or a test that passes without the change', async () => {
   const empty = await run({ acceptance: acceptance(WRONG), 'test-dispute': () => ({ output: { upheld: true, reason: 'x', files: [{ path: 'test/slug.test.mjs', content: HEAD }] } }), produce: produce(GOOD, CLAIM) });
   assert.notEqual(empty.report.status, 'tamamlandi');
@@ -117,9 +160,14 @@ test('a type fix that drops cases is not used', async () => {
 
 test('a hidden case the runner never ran blocks, even when another case ran twice', async () => {
   const hidden = `${HEAD}for (const t of ['A B', 'C D', 'E F'])\n  test(\`slug of \${t}\`, () => assert.ok(slug(t).includes('-')));\nif (process.env.NEVER_SET)\n  test('slug of an empty title', () => assert.equal(slug(''), ''));\n`;
-  const r = await run({ acceptance: () => ({ output: { visible: [{ path: 'test/slug.test.mjs', content: RIGHT }], hidden: [{ path: 'test/slug.hidden.test.mjs', content: hidden }], notes: '' } }), produce: produce(), review: () => NONE });
+  const go = (writer: Record<string, Handler>) => run({ acceptance: () => ({ output: { visible: [{ path: 'test/slug.test.mjs', content: RIGHT }], hidden: [{ path: 'test/slug.hidden.test.mjs', content: hidden }], notes: '' } }), ...writer, produce: produce(), review: () => NONE });
+  const r = await go({});
   assert.equal(r.report.status, 'dogrulanmadi', r.notes);
   assert.match(r.notes, /1 hidden test\(s\) never ran/);
+  // The code cannot make it run: its writer is asked, not the producer.
+  const mended = await go({ 'hidden-dispute': (c) => { assert.match(c.prompt, /Never ran: slug of an empty title/); return { output: { upheld: true, reason: 'x', files: [{ path: 'test/slug.hidden.test.mjs', content: hidden.replace('if (process.env.NEVER_SET)\n  ', '') }] } }; } });
+  assert.equal(mended.report.status, 'tamamlandi', mended.notes);
+  assert.ok(!mended.steps.includes('produce-hidden'));
 });
 
 test('a worker that writes nothing stops the task at once, with its own words in the report', async () => {
@@ -196,6 +244,42 @@ test('an account that cannot run commands is left out before any paid call', asy
   assert.equal(stuck.report.status, 'basarisiz');
   assert.deepEqual(stuck.steps, []);
   assert.match(stuck.notes, /sandbox refused/);
+});
+
+test('a running call is measured: over the limit it is stopped and counted, and a timeout is counted too', async () => {
+  const { codexMeter } = await import('../src/agents/codex.ts');
+  const { claudeSpent } = await import('../src/agents/claude.ts');
+  const { execInvocation, finish } = await import('../src/agents/run.ts');
+  const said = (id: string, n: number) => JSON.stringify({ type: 'assistant', message: { id, usage: { input_tokens: 10, cache_creation_input_tokens: 90, cache_read_input_tokens: 1000, output_tokens: n } } });
+  assert.deepEqual(claudeSpent([said('a', 5), said('a', 5), said('b', 7), '{"type":"assi'].join('\n')), { inputTokens: 200, cachedInputTokens: 2000, outputTokens: 12, estimated: false });
+
+  const home = mkdtempSync(path.join(os.tmpdir(), 'proofmill-meter-'));
+  try {
+    const id = '11111111-2222-3333-4444-555555555555';
+    const file = path.join(home, 'sessions/2026/12/31', `rollout-x-${id}.jsonl`);
+    const count = (i: number, c: number, o: number) => `${JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: i, cached_input_tokens: c, output_tokens: o } } } })}\n`;
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, count(1000, 0, 10));
+    const started = JSON.stringify({ type: 'thread.started', thread_id: id });
+    const fresh = codexMeter(home, undefined);
+    assert.equal(fresh(''), undefined);
+    assert.equal(fresh(started)!.inputTokens, 1000);
+    const again = codexMeter(home, id);
+    writeFileSync(file, count(1000, 0, 10) + count(5000, 3000, 50));
+    assert.deepEqual(again(started), { inputTokens: 4000, cachedInputTokens: 3000, outputTokens: 40, estimated: false });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+
+  const wait = { command: process.execPath, args: ['-e', 'setTimeout(() => {}, 60000)'] };
+  const env = process.env as Record<string, string>;
+  const read = () => ({ inputTokens: 900, cachedInputTokens: 500, outputTokens: 100, estimated: false });
+  const over = await execInvocation(wait, os.tmpdir(), env, 50_000, undefined, { read, family: 'gpt', max: 400, everyMs: 50 });
+  const r = finish(codexAdapter('codex', home), { prompt: 'p', cwd: '.', mode: 'write', timeoutMs: 1 }, over);
+  assert.equal(r.ok, false);
+  assert.match(r.error!, /^project token limit: this call had used 550 tokens and only 400 were left/);
+  assert.equal(r.usage.inputTokens, 900);
+  const late = await execInvocation(wait, os.tmpdir(), env, 700, undefined, { read, family: 'gpt', max: 1000, everyMs: 50 });
+  assert.equal(late.braked, undefined);
+  assert.equal(finish(codexAdapter('codex', home), { prompt: 'p', cwd: '.', mode: 'write', timeoutMs: 700 }, late).usage.inputTokens, 900, 'what a call that ran out of time used is not lost');
 });
 
 test('the tool brake stops an exploring agent; packet flags reach each CLI', async () => {

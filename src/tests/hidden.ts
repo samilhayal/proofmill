@@ -104,6 +104,14 @@ export function caseNames(src: string): string[] {
   return [...src.matchAll(CASE)].filter((m) => !/\$\{|%[sdifjoOp#]|\$\w/.test(m[2] ?? '')).map((m) => (m[2] ?? m[3] ?? m[4]).replace(/\\(.)/g, '$1'));
 }
 
+/** Project files a test file imports, relative to the repository. */
+export function importsOf(file: string, src: string): string[] {
+  return [...src.matchAll(/(?:from|import|require\()\s*['"](\.{1,2}\/[^'"]+)['"]/g)].flatMap((m) => {
+    const rel = path.posix.normalize(path.posix.join(path.posix.dirname(file.replace(/\\/g, '/')), m[1]));
+    return /\.\w+$/.test(rel) ? [rel] : [rel, `${rel}.ts`, `${rel}.tsx`, `${rel}.js`, `${rel}/index.ts`, `${rel}/index.js`];
+  });
+}
+
 /** Why a rewritten test file checks less than the one it replaces; undefined when nothing was lost. */
 export function weakerThan(before: string, after: string): string | undefined {
   const checks = (s: string) => s.match(/\b(?:assert|expect|require)\b(?:\.\w+)*\s*\(|^\s*assert\s/gm)?.length ?? 0;

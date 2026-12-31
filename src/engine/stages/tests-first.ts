@@ -80,7 +80,9 @@ async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: st
     const tests = [...show('visible'), ...show('hidden'), ...(out.flows?.length ? [`## robot flows\n${JSON.stringify(out.flows)}`] : [])].join('\n\n');
     return [P.section('request', t.o.request), plan, t.decisions, P.section('test_runner', t.runner), P.section('tests', tests), P.section('repo_map', t.map())].filter(Boolean);
   };
-  const argue = needTests && t.mayArgue('tests-critic');
+  // Only where a mistake is costly (sign-in, payment, data). Elsewhere a wrong test is corrected when it
+  // shows (produce.ts): the critic took a sixth of each task's tokens and still missed the wrong ones.
+  const argue = needTests && t.risk === 'high' && t.mayArgue('tests-critic');
   const critic = argue ? secondEye(t.dispatcher, t.producer.family, writer) : undefined;
   let seen: Point[] = [];
   let by = 'the engine';
@@ -119,6 +121,13 @@ async function argueOverTests(t: TaskRun, writer: Worker, out: Written, plan: st
   let left = answers ? await typeErrors(t, out) : errors;
   if (left.length && answers) {
     await answerTo(typePoints(left), 'acceptance-types', true);
+    left = await typeErrors(t, out);
+  }
+  // A rule may still have no test the engine can find: said once more, with the reason, before the task stops for it.
+  // Not when the writer said no: the plan has to change then.
+  const lone = answers && bare.every((_, i) => answers[i]?.accepted) ? rulesWithoutTest(t.rules, [...out.visible.flatMap((f) => titlesIn(f.content)), ...(out.flows ?? []).map((f) => f.name)]) : [];
+  if (lone.length) {
+    await answerTo(lone.map((r) => ({ kind: 'missing', where: r.id, problem: `still no visible test whose name, a plain string right in test('...'), carries ${r.id}. A name made by a helper, a loop or a template is not found: ${r.text}`, from: `rule ${r.id} of the plan` })), 'tests-rules', false);
     left = await typeErrors(t, out);
   }
   // What is left is no dead end: the producer may still dispute the test (produce.ts).
@@ -202,10 +211,19 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
         P.section('repo_map', t.map()),
       ].filter(Boolean).join('\n\n'),
     });
-    const { r, w } = await t.schemaCall('acceptance_tests', () => t.packetCall(prompt, P.acceptanceSchema(robot)), 'acceptance', 'produce');
+    let { r, w } = await t.schemaCall('acceptance_tests', () => t.packetCall(prompt, P.acceptanceSchema(robot)), 'acceptance', 'produce');
     t.testFamily = w.family;
     if (!r.ok) return 'basarisiz';
-    const out = r.result.output as Written;
+    let out = r.result.output as Written;
+    if (needTests && (!out.visible.length || !out.hidden.length)) {
+      // An empty answer is a slip of the model, not a question for the owner: asked once more.
+      const more = await t.schemaCall('acceptance_tests', () => t.packetCall(`${prompt}\n\nYour previous answer left "${out.visible.length ? 'hidden' : 'visible'}" empty. Both "visible" and "hidden" need at least one test file.`, P.acceptanceSchema(robot)), 'acceptance-again', 'produce');
+      if (more.r.ok) {
+        ({ r, w } = more);
+        t.testFamily = w.family;
+        out = more.r.result.output as Written;
+      }
+    }
     if (needTests && (!out.visible.length || !out.hidden.length)) {
       t.ask('the acceptance writer did not return both visible and hidden tests');
       t.log('acceptance', false, `visible ${out.visible.length}, hidden ${out.hidden.length}: both are required at ${t.risk} risk`);

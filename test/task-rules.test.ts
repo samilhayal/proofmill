@@ -76,7 +76,7 @@ test('s4#5: medium-risk feature without hidden tests does not proceed', async ()
     acceptance: () => ({ output: { visible: [{ path: 'test/slug.test.mjs', content: VISIBLE }], hidden: [], notes: '' } }),
   });
   assert.equal(report.status, 'beklemede');
-  assert.deepEqual(calls, ['acceptance']);
+  assert.deepEqual(calls, ['acceptance', 'acceptance-again'], 'an empty answer is asked for once more, then the owner decides');
 });
 
 test('s4#8: a finding fix that breaks a hidden case is not accepted', async () => {

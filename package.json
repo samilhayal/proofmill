@@ -7,7 +7,8 @@
   "repository": { "type": "git", "url": "git+https://github.com/samilhayal/proofmill.git" },
   "type": "module",
   "engines": { "node": ">=24" },
-  "bin": { "proofmill": "src/cli.ts" },
+  "bin": { "proofmill": "setup.mjs" },
+  "files": ["setup.mjs", "src", "skill", "config", "templates", "docs/guide.md", "docs/adr"],
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p .",

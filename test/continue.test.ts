@@ -82,6 +82,75 @@ test('rules: a rule without a test stops the task before any code is paid for', 
   assert.match(r.asks.join('\n'), /K1 \(denenemez\)/);
 }));
 
+test('rules: a test whose name the engine cannot find is asked for once more, with the reason', () => lab({ [PLAN]: RULES }, async (l) => {
+  let why = '';
+  const built = VISIBLE.replace("test('slug", "const named = (n, f) => test(`K${1}: ${n}`, f);\nnamed('slug");
+  const r = await l.go({
+    acceptance: acceptanceHandler,
+    'tests-answer': () => ({ output: { answers: [{ accepted: true, why: 'yes' }], visible: [{ path: 'test/k1.test.mjs', content: built }], hidden: [] } }),
+    'tests-rules': (c) => { why = c.prompt; return { output: { answers: [{ accepted: true, why: 'yes' }], visible: [{ path: 'test/k1b.test.mjs', content: tagged('K1') }], hidden: [] } }; },
+    produce: good, review: noFindings,
+  }, { rules: ['K1'] });
+  assert.equal(r.status, 'tamamlandi', JSON.stringify(r.steps));
+  assert.match(why, /a helper, a loop or a template is not found/);
+}));
+
+test('the project limit stops the work before a call that would not fit; raised, it goes on from there', () => lab({}, async (l) => {
+  const { gatedCall } = await import('../src/engine/call.ts');
+  const { fakeAdapter } = await import('../src/agents/fake.ts');
+  const { checkTokenLimit, PROJECT_LIMIT } = await import('../src/router/budget.ts');
+  const run = l.store.createRun({ mode: 'x', title: 't', budgetCalls: 9 });
+  const spend = (n: number) => { const id = l.store.reserveCall({ runId: run, kind: 'produce', agentId: 'a', family: 'gpt' }); return () => l.store.completeCall(id, { ok: true, inputTokens: n, outputTokens: 0, estimated: false, durationMs: 1, timedOut: false, rateLimited: false }); };
+  spend(900_000)();
+  assert.equal(checkTokenLimit(l.store, 'produce').ok, true, 'no limit unless the owner sets one');
+  l.store.setTokenLimit(100_000);
+  assert.equal(l.store.tokenLimit()!.used, 0, 'what was spent before does not count');
+  l.store.db.exec("UPDATE calls SET input_tokens = 30000");
+  const two = [spend(30_000), spend(30_000)];
+  assert.equal(l.store.tokenLimit()!.running, 60_000, 'calls that still run are counted by what they usually cost');
+  two.forEach((done) => done());
+  assert.equal(checkTokenLimit(l.store, 'produce').ok, true);
+  spend(30_000)();
+  let asked = 0;
+  const g = await gatedCall({ store: l.store, runId: run, kind: 'produce', run: (async () => { asked++; throw new Error('called'); }) as never }, fakeAdapter('a', 'gpt', () => ({}) as never), { prompt: 'p', cwd: '.', mode: 'read', timeoutMs: 1 } as never);
+  assert.equal(g.status, 'refused');
+  assert.equal(asked, 0, 'no model is called');
+  const full = (g as { reason: string }).reason;
+  assert.ok(full.startsWith(PROJECT_LIMIT));
+
+  const plain = scripted({ acceptance: acceptanceHandler, produce: good, review: noFindings }, l.calls);
+  const r = await l.go({}, { dispatcher: { ...plain, call: async (w, c, s) => (s.stepKey.startsWith('produce') ? { ok: false, reason: full } : plain.call(w, c, s)) } });
+  assert.ok(r.paused?.startsWith(PROJECT_LIMIT), 'it waits; it did not fail');
+  l.store.setTokenLimit(500_000, true);
+  assert.equal(l.store.tokenLimit()!.tokens, 600_000);
+  l.calls.length = 0;
+  const on = await l.on(r.taskId, { produce: good, review: noFindings });
+  assert.equal(on.status, 'tamamlandi', JSON.stringify(on.steps));
+  assert.deepEqual(l.calls, ['produce-0', 'review'], 'the tests are not paid for again');
+}));
+
+test('a task closed by hand leaves a report that says why', () => {
+  const r = repo({ ...BASE_FILES });
+  try {
+    const store = Store.forProject(r.dir);
+    const runId = store.createRun({ mode: 'feature', title: 'add slug', budgetCalls: 5 });
+    const id = store.createTask({ runId, title: 'add slug', risk: 'medium', budgetCalls: 5, verifyReserve: 1 });
+    store.setTaskStatus(id, 'running');
+    store.db.exec("UPDATE runs SET created_at = '2020-01-01 00:00:00'");
+    store.close();
+    const out = spawnSync(process.execPath, ['src/cli.ts', 'tasks', '--repo', r.dir, '--abandon', String(id), '--why', 'the owner changed the design'], { encoding: 'utf8' });
+    assert.match(out.stdout, /abandoned/, out.stderr);
+    assert.match(readFileSync(path.join(r.dir, `.proofmill/reports/task-${id}.md`), 'utf8'), /closed by hand after "start": the owner changed the design/);
+    const limit = (...a: string[]) => spawnSync(process.execPath, ['src/cli.ts', 'limit', '--repo', r.dir, ...a], { encoding: 'utf8' });
+    assert.match(limit('+5k').stderr + limit('+5k').stdout, /no limit to raise yet/);
+    assert.match(limit('2m').stdout, /2000k/);
+    assert.match(limit('+500k').stdout, /2500k/);
+    assert.match(limit('off').stdout, /sınırı yok/);
+  } finally {
+    rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
 test('rules: the writer adds the missing test once, and the finished work proves the rule', () => lab({ [PLAN]: RULES }, async (l) => {
   let first = '';
   const r = await l.go({

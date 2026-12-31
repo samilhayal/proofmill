@@ -100,16 +100,17 @@ async function blindReview(t: TaskRun): Promise<StageResult> {
   const agreed = new Set<number>();
   let other: Worker | undefined;
 
-  // ── A second, independent review, never from the producer's family; on high risk it is required and looks at security ──
+  // ── High risk: a second, independent review is required and looks at security. Below it the second model is
+  // asked only about what the first could not prove ──
   const high = t.risk === 'high';
-  if (high || t.mayArgue('review-second')) {
-    const [role, step] = high ? ['review_security', 'review-security'] : ['second_eye', 'review-second'];
+  if (high) {
+    const [role, step] = ['review_security', 'review-security'];
     const second = secondEye(t.dispatcher, producer.family, reviewer, role);
-    if (!second || !t.mayCheck(second)) t.log(step, !high, 'no second reviewer: no other model here');
+    if (!second || !t.mayCheck(second)) t.log(step, false, 'no second reviewer: no other model here');
     else {
-      const secPrompt = high ? assemblePrompt({ stepTemplate: `${REVIEW_TEMPLATE}\n\n${P.WITH_PROOF}\n\n${SECURITY_LENS}`, context }) : reviewPrompt;
+      const secPrompt = assemblePrompt({ stepTemplate: `${REVIEW_TEMPLATE}\n\n${P.WITH_PROOF}\n\n${SECURITY_LENS}`, context });
       const build = () => t.packetCall(secPrompt, PROVEN_FINDINGS_SCHEMA);
-      const { r: sv, w: sw } = await t.schemaCall(role, build, step, 'verify', second, !high);
+      const { r: sv, w: sw } = await t.schemaCall(role, build, step, 'verify', second);
       if (sv.ok) {
         other = sw;
         const more = (sv.result.output as { findings: Finding[] }).findings;
@@ -185,6 +186,10 @@ async function blindReview(t: TaskRun): Promise<StageResult> {
 
   // ── What one reviewer could not prove, the other tries once to refute, or to prove better ──
   const open = toProve.filter((x) => !proven.some((p) => p.id === x.id) && !agreed.has(ids.indexOf(x.id)));
+  if (!high && open.length && t.mayArgue('rebut')) {
+    const second = secondEye(t.dispatcher, producer.family, reviewer);
+    if (second && t.mayCheck(second)) other = second;
+  }
   for (const judge of other ? [reviewer, other] : []) {
     const theirs = open.filter((x) => byWho[ids.indexOf(x.id)] !== judge);
     if (!theirs.length || !t.mayArgue('rebut')) continue;

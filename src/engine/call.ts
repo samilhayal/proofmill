@@ -1,7 +1,7 @@
 // The one door every model call goes through: budget check → daily cap → run → record.
 // Nothing in the engine calls runAgent directly.
 
-import { checkDailyCap, checkSpend, type DailyCap } from '../router/budget.ts';
+import { checkDailyCap, checkSpend, tokensLeft, type DailyCap } from '../router/budget.ts';
 import { runAgent } from '../agents/run.ts';
 import type { AgentAdapter, AgentCall, AgentResult, RanOn } from '../agents/types.ts';
 import type { SpendKind, Store } from '../store/db.ts';
@@ -28,9 +28,11 @@ export type GatedResult =
   | { status: 'refused'; reason: string };
 
 export async function gatedCall(ctx: CallContext, adapter: AgentAdapter, call: AgentCall): Promise<GatedResult> {
-  const spend = checkSpend(ctx.store, { runId: ctx.runId, taskId: ctx.taskId, kind: ctx.kind });
+  const spend = checkSpend(ctx.store, { runId: ctx.runId, taskId: ctx.taskId, kind: ctx.kind, promptChars: call.prompt.length });
   if (!spend.ok) return { status: 'refused', reason: spend.reason ?? 'budget' };
 
+  const left = tokensLeft(ctx.store);
+  if (left !== undefined) call = { ...call, maxTokens: left };
   let warn = spend.warn;
   const ledger = ctx.ledger ?? openLedger();
   const entry = { agentId: adapter.id, model: call.model, project: call.cwd };

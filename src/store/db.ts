@@ -1,5 +1,6 @@
 // Durable factory state. One SQLite file per project: .proofmill/state.db.
 
+import { weighted } from '../agents/parse-util.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -115,6 +116,11 @@ CREATE TABLE IF NOT EXISTS verified (
   base_id TEXT NOT NULL,
   risk TEXT NOT NULL,
   PRIMARY KEY (kind, id)
+);
+CREATE TABLE IF NOT EXISTS token_limit (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  tokens INTEGER NOT NULL,
+  after_call INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS calls_task ON calls(task_id);
 CREATE INDEX IF NOT EXISTS calls_at ON calls(agent_id, at);
@@ -258,11 +264,34 @@ export class Store {
    * so it counts a tenth. Claude reports cached tokens beside the input, the others inside it.
    */
   weightedTokens(taskId: number): number {
-    const rows = this.db.prepare('SELECT family, input_tokens AS i, cached_input_tokens AS c, output_tokens AS o FROM calls WHERE task_id = ?').all(taskId) as { family: string | null; i: number | null; c: number | null; o: number | null }[];
-    return Math.round(rows.reduce((n, r) => {
-      const [i, c] = [r.i ?? 0, r.c ?? 0];
-      return n + (r.family === 'claude' || c > i ? i : i - c) + c / 10 + (r.o ?? 0);
-    }, 0));
+    return this.weigh('task_id = ?', taskId);
+  }
+
+  private weigh(where: string, ...args: (string | number)[]): number {
+    const rows = this.db.prepare(`SELECT family, input_tokens AS i, cached_input_tokens AS c, output_tokens AS o FROM calls WHERE ${where}`).all(...args) as { family: string | null; i: number | null; c: number | null; o: number | null }[];
+    return Math.round(rows.reduce((n, r) => n + weighted(r.family, { inputTokens: r.i ?? 0, cachedInputTokens: r.c ?? 0, outputTokens: r.o ?? 0 }), 0));
+  }
+
+  /** The owner's limit for everything this project spends from now on; undefined takes it away. `more` raises it and keeps the count. */
+  setTokenLimit(tokens: number | undefined, more = false): void {
+    if (tokens === undefined) this.db.exec('DELETE FROM token_limit');
+    else if (more) this.db.prepare('UPDATE token_limit SET tokens = tokens + ? WHERE id = 1').run(tokens);
+    else this.db.prepare('INSERT OR REPLACE INTO token_limit (id, tokens, after_call) VALUES (1, ?, (SELECT COALESCE(MAX(id), 0) FROM calls))').run(tokens);
+  }
+
+  /** The project's limit, what is used of it, and what calls that still run are expected to cost. */
+  tokenLimit(): { tokens: number; used: number; running: number } | undefined {
+    const l = this.db.prepare('SELECT tokens, after_call FROM token_limit WHERE id = 1').get() as { tokens: number; after_call: number } | undefined;
+    if (!l) return undefined;
+    // A call cut off long ago never reports back; it is not waited for.
+    const open = this.db.prepare("SELECT kind FROM calls WHERE status = 'pending' AND id > ? AND at > datetime('now', '-1 hour')").all(l.after_call) as { kind: SpendKind }[];
+    return { tokens: l.tokens, used: this.weigh('id > ?', l.after_call), running: open.reduce((n, c) => n + this.usualCost(c.kind), 0) };
+  }
+
+  /** What a call of this kind has cost here lately; before anything is known, a careful guess. */
+  usualCost(kind: SpendKind): number {
+    const ids = (this.db.prepare("SELECT id FROM calls WHERE status = 'done' AND ok = 1 AND kind = ? AND input_tokens > 0 ORDER BY id DESC LIMIT 10").all(kind) as { id: number }[]).map((r) => r.id);
+    return ids.length ? Math.round(this.weigh(`id IN (${ids.join(',')})`) / ids.length) : 40_000;
   }
 
   /** Finished failed calls for one step: the only evidence that allows escalation. */

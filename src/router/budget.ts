@@ -1,16 +1,19 @@
 // Budget rules.
-// The hard limit is the number of CLI calls. Tokens and time are recorded, not limited.
+// The hard limits are the number of CLI calls and, when the owner set one, the project's tokens.
 
+import { PROJECT_LIMIT } from '../agents/run.ts';
 import type { Risk, SpendKind, Store } from '../store/db.ts';
 
+export { PROJECT_LIMIT };
+
 /** Includes the tests-first call, the answer to its critic, one test correction and one test dispute (small, tool-free calls). */
-export const TASK_BUDGET: Record<Risk, number> = { low: 6, medium: 13, high: 17 };
+export const TASK_BUDGET: Record<Risk, number> = { low: 6, medium: 15, high: 19 };
 /**
- * Calls set aside for judging before work starts. Medium: the critic of the tests, two reviews, and each
- * reviewer on what the other could not prove. High: a retry of both reviews as well.
+ * Calls set aside for judging before work starts. Medium: a review, its retry, and a second model on what it
+ * could not prove. High: the critic of the tests, two reviews and a retry of both as well.
  */
 export const VERIFY_RESERVE: Record<Risk, number> = { low: 2, medium: 5, high: 7 };
-export const MODE_BUDGET = { quickFix: 4, feature: 18 } as const;
+export const MODE_BUDGET = { quickFix: 4, feature: 20 } as const;
 /** Share of a task's token cap after which the models stop arguing: the rest is for the work itself. */
 export const TALK_UNTIL = 0.6;
 export const CALL_TIMEOUT_MS: Record<Risk, number> = { low: 10 * 60_000, medium: 20 * 60_000, high: 30 * 60_000 };
@@ -50,7 +53,9 @@ export function taskBudget(store: Store, taskId: number): TaskBudgetState {
  * May one more call of `kind` run? Production can never eat the verification reserve; when
  * production runs out the task stops producing but can still be verified.
  */
-export function checkSpend(store: Store, ctx: { runId: number; taskId?: number; kind: SpendKind }): SpendDecision {
+export function checkSpend(store: Store, ctx: { runId: number; taskId?: number; kind: SpendKind; promptChars?: number }): SpendDecision {
+  const room = checkTokenLimit(store, ctx.kind, ctx.promptChars);
+  if (!room.ok) return room;
   const runLimit = store.runBudget(ctx.runId);
   const runUsed = store.countCalls({ runId: ctx.runId });
   let warn = runUsed + 1 >= Math.ceil(runLimit * WARN_AT);
@@ -66,6 +71,26 @@ export function checkSpend(store: Store, ctx: { runId: number; taskId?: number; 
     return { ok: false, reason: `task budget exhausted (${b.limit} calls)`, warn: true };
   }
   return { ok: true, warn };
+}
+
+
+/**
+ * The project's limit is kept before a call starts: the call has to fit by what such calls usually cost
+ * here. One that costs more is stopped on its way (`tokensLeft`), except on agy, which tells only at its end.
+ */
+export function checkTokenLimit(store: Store, kind: SpendKind, promptChars = 0): SpendDecision {
+  const l = store.tokenLimit();
+  if (!l) return { ok: true, warn: false };
+  const next = Math.max(store.usualCost(kind), Math.round(promptChars / 4));
+  const total = l.used + l.running + next;
+  if (total > l.tokens) return { ok: false, warn: true, reason: `${PROJECT_LIMIT}: ${l.used} of ${l.tokens} used${l.running ? `, ${l.running} still running` : ''}, the next call needs about ${next}; raise it: limit --repo <dir> +500k` };
+  return { ok: true, warn: total >= l.tokens * WARN_AT };
+}
+
+/** What one more call may use at most, or undefined without a limit. Ask before the call is reserved. */
+export function tokensLeft(store: Store): number | undefined {
+  const l = store.tokenLimit();
+  return l && Math.max(0, l.tokens - l.used - l.running);
 }
 
 // ── Daily caps ───────────────────────────────────────────────────────────────

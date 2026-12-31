@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>How Proofmill works</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#090b0a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Proofmill">
+<link rel="apple-touch-icon" href="/icon.png?v=2">
+<link rel="icon" href="/icon.png?v=2">
+<style>
+:root{--bg:#090b0a;--card:#151a18;--up:#212825;--line:#2a322f;--ink:#f1f3f1;--dim:#a3ada8;--go:#57e39a;--stop:#ff7a70;--warn:#ffb454;--sen:#ffe08a;--claude:#f0a07c;--gpt:#7fd6c2;--gemini:#9db7ff;--motor:#57e39a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.5 -apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1080px;margin:auto;padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:grid;gap:14px}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.05;letter-spacing:-.035em;margin:6px 0 0}
+h2{font-size:21px;letter-spacing:-.02em;margin:0}
+p{margin:0}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px}
+button:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.card{background:var(--card);border-radius:24px;overflow:hidden}
+#phases{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#phases button{border-radius:14px;background:var(--card);font-weight:600;font-size:15px;color:var(--dim);display:grid;align-content:center;gap:5px;padding:7px 8px}
+#phases i{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden}#phases i b{display:block;height:100%;background:var(--go);transition:width .4s}
+#phases [aria-current=true]{background:var(--up);color:var(--ink)}
+#stage{background:linear-gradient(#171d1b,#0f1312)}
+#scene{display:block;width:100%}
+#scene text{font:600 11.500px -apple-system,"Segoe UI",system-ui,sans-serif;text-anchor:middle;fill:var(--dim)}
+.who{color:#46514c;cursor:pointer;outline:none}.who .skin{fill:currentColor;transition:fill .4s}.who .limb{stroke:currentColor;transition:stroke .4s;stroke-width:6;stroke-linecap:round;fill:none}
+.who .glow{fill:currentColor;opacity:0;transition:opacity .4s}.who .awake{opacity:0}.who .asleep{fill:none;stroke:#7d8782;stroke-width:2.200;stroke-linecap:round}
+.who .body{transform-box:fill-box;transform-origin:50% 100%}
+.who.on .glow{opacity:.3}.who.on .awake{opacity:1}.who.on .asleep{opacity:0}.who.on text{fill:var(--ink)}
+.who.on .body{animation:bob .9s ease-in-out infinite}.who.on .arm{transform-box:fill-box;transform-origin:50% 0;animation:arm .45s ease-in-out infinite alternate}
+.who:focus-visible .hit,.who[aria-pressed=true] .hit{stroke:var(--go);stroke-opacity:.7;stroke-width:1.500}
+.who.on.sen{color:var(--sen)}.who.on.claude{color:var(--claude)}.who.on.gpt{color:var(--gpt)}.who.on.gemini{color:var(--gemini)}.who.on.motor{color:var(--motor)}
+#gear{transform-box:fill-box;transform-origin:center}.on #gear{animation:spin 2s linear infinite}
+.tread{stroke:#0f1312;stroke-width:2;stroke-dasharray:2 10}.move .tread{animation:belt .5s linear infinite}
+#crate{color:var(--warn);transition:transform .8s cubic-bezier(.5,.05,.25,1),color .3s}#crate.bad{color:var(--stop)}#crate.ok{color:var(--go)}
+#crate .face{fill:currentColor;transition:fill .3s}#crate text{fill:#0f1312;font-size:10.500px;font-weight:700}
+@keyframes bob{50%{transform:translateY(-2.500px)}}@keyframes arm{from{transform:rotate(-8deg)}to{transform:rotate(12deg)}}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes belt{to{stroke-dashoffset:-12}}@keyframes in{from{opacity:0;transform:translateY(6px)}}
+#say{position:relative;margin:2px 14px 0;background:#f4f6f4;color:#111614;border-radius:18px;padding:13px 16px;min-height:112px}
+#say::before{content:"";position:absolute;top:-8px;left:calc(var(--at)*1% - 9px);width:18px;height:18px;background:inherit;border-radius:4px;transform:rotate(45deg);transition:left .5s}
+#say b{display:block;font-size:14px;color:#4b5651}#say p{font-size:17px;line-height:1.4;position:relative;animation:in .3s}
+#say.bad{background:#ffd9d5}#say.ok{background:#cdf6de}
+#ctl{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px;padding:12px 14px 14px}
+#ctl button{border-radius:16px;background:var(--up);height:52px;font-weight:650}#ctl svg{width:22px;height:22px;display:block;margin:auto}
+#next{background:var(--go)!important;color:#07130c}#ctl button:disabled{opacity:.35}
+.pad{padding:18px 20px}
+#step .top{display:flex;gap:10px;align-items:baseline;justify-content:space-between}#step small{color:var(--dim);font-size:14px;flex:none}
+#why{color:var(--dim);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chips button{background:var(--up);border-radius:22px;padding:8px 16px;font-size:15px;font-weight:600;text-align:left}
+.chips .break{color:var(--stop);box-shadow:inset 0 0 0 1px #ff7a7055}.chips [aria-pressed=true]{background:var(--stop);color:#1a0705}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--bg);border-radius:16px;padding:4px;margin:12px 0}.seg button{border-radius:12px;font-weight:600;color:var(--dim)}.seg [aria-pressed=true]{background:var(--up);color:var(--ink)}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.nums b{display:block;font-size:27px;letter-spacing:-.03em;line-height:1.15}.nums span{font-size:13px;color:var(--dim);display:block;line-height:1.3}
+#riskSay{color:var(--dim);font-size:15px;margin-top:12px}
+#map{list-style:none;margin:10px 0 0;padding:0;position:relative}
+#map h3{font-size:14px;color:var(--dim);font-weight:600;margin:14px 0 2px;padding-left:38px}
+#map button{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:12px;width:100%;align-items:center;text-align:left;position:relative;font-weight:550}
+#map button::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--card);border:3px solid var(--line);margin:auto;z-index:1}
+#map button::after{content:"";position:absolute;left:12px;top:0;bottom:0;width:2px;background:var(--line)}
+#map .past::before{background:var(--go);border-color:var(--go)}#map .now::before{background:var(--ink);border-color:var(--go);transform:scale(1.250)}#map .now{color:var(--go)}
+#map .off{opacity:.4}
+.dots{display:flex;gap:4px}.dots i{width:10px;height:10px;border-radius:50%}
+.tag{font-size:13px;font-weight:650;background:var(--sen);color:#1d1703;border-radius:9px;padding:1px 8px}
+#who ul{margin:8px 0 0;padding:0;list-style:none}#who li{padding:8px 0;border-top:1px solid var(--line)}#who li b{display:block}#who li span{color:var(--dim);font-size:15px}
+.x{float:right;font-size:24px;line-height:1;width:44px;margin:-8px -12px 0 0;color:var(--dim)}
+.note{color:var(--dim);font-size:14px}
+@media(min-width:860px){main{grid-template-columns:minmax(0,1.350fr) minmax(0,1fr);align-items:start}header,#phases{grid-column:1/-1}.left{position:sticky;top:14px}}
+.left,.right{display:grid;gap:14px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#back{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--go);text-decoration:none;font-weight:600}#back svg{width:20px;height:20px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<header><a id="back" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>Back</a><h1>How a job goes through the factory</h1><p class="note" style="font-size:16px;margin-top:6px">The example is a daily word game. Step through it, try to break it, tap a character.</p></header>
+<nav id="phases" aria-label="Phases"></nav>
+<div class="left">
+<section class="card" id="stage">
+<svg id="scene" viewBox="0 0 360 196" role="group" aria-label="Workshop"></svg>
+<div id="say" aria-live="polite"><b id="name"></b><p id="text"></p></div>
+<div id="ctl"><button id="prev" aria-label="Back one step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button><button id="next">Next</button><button id="play" aria-label="Play by itself" aria-pressed="false"></button></div>
+</section>
+<section class="card pad" id="step"><div class="top"><h2 id="title"></h2><small id="count"></small></div><p id="why"></p><div class="chips" id="breaks"></div></section>
+</div>
+<div class="right">
+<section class="card pad" id="who" hidden></section>
+<section class="card pad"><h2>How risky is the part?</h2><div class="seg" id="risk"></div><div class="nums" id="nums"></div><p id="riskSay"></p></section>
+<section class="card pad"><h2>The whole route</h2><ol id="map"></ol><p class="note" style="margin-top:14px">A yellow label marks a step that needs you. Who does what is one example setup: you choose the models, and one membership is enough. The lines they say are made up.</p></section>
+</div>
+</main>
+<script>{
+const $=(id)=>document.getElementById(id), NS='http://www.w3.org/2000/svg';
+const P={sen:['You','Decide at the start, get the app at the end'],claude:['Claude','The chat: foreman and author'],gpt:['GPT','Writes the tests and reviews'],gemini:['Gemini','The second pair of eyes'],motor:['Engine','Rules, not a model. Spends no tokens']};
+const IDS=Object.keys(P), X=(w)=>36+IDS.indexOf(w)*72;
+const JOBS={
+ sen:[['You tell the idea','and pick from choices when asked'],['You say yes to the agreement','What, for whom, the cost, where it goes when done'],['You pick the design and the models','One of three real screens; keep the table or change it'],['You get the finished app','In between you are asked only about money, accounts, publishing and what cannot be undone']],
+ claude:[['Talks with you','Asks the questions, writes the agreement and the plan'],['Writes the code','For work in parts or at night a separate worker can write instead'],["Writes the app's own texts",''],['Night watch','A light model, woken only when something is stuck']],
+ gpt:[['Writes the tests before the code','Visible ones, hidden ones and robot flows'],['Reviews the code',"Without seeing the author's explanation"],['Checks the plan, finds the cause when stuck','Is the code wrong, or the plan?'],['Researches, looks at screens, gives scores',''],['Draws pictures','With a light model']],
+ gemini:[['Asks "what did you miss?"','Objects to the tests at medium and high risk'],['Second reviewer','At high risk it looks only at security and data loss'],['Tries to refute claims without proof',''],['Researches, objects to the idea, gives the second score','']],
+ motor:[['Runs the tests','They decide, not the models'],['Locks the tests','The author cannot change them'],['Keeps the limits','Banned models, the effort ceiling, room left in accounts, call budget'],['Goes on after a stop','A finished stage is not paid for twice'],['Delivers','The way you chose in the agreement']]};
+// [who, what they say, what the box says, ok|bad, only at these risks]
+const S=[
+{f:0,t:'Questions',you:1,why:'Vagueness ends here, so nobody has to guess later.',b:[['sen','I want a daily word game to play with friends.','idea'],['claude','Who plays it, and when? Here are the choices, my pick first.','question'],['sen','On the bus to work. It should take two minutes.','answer'],['claude','One question at a time, each based on your last answer, until you say yes.','idea']]},
+{f:0,t:'Research',why:'No decision without looking at trends and complaints.',b:[['gpt','I look at similar games, store reviews and forums.','research'],['gemini','I look on my own. We do not see each other\'s answer.','research'],['motor','I keep the result for 30 days. The same question is not paid for twice.','findings','ok']]},
+{f:0,t:'Arguing over the idea',why:'A weak idea is called weak. A disagreement is not averaged, it goes to you.',b:[['claude','I wrote down the answer everyone would give. It is banned now. Next to it, three really different ways.','idea'],[['gpt','gemini'],'First we write blind: nobody sees the other\'s view.','views'],['gemini','This way is weak, nobody opens it after a week. I say so without knowing who wrote it.','objection','bad'],['claude','Where we do not agree, I bring you the choices.','choices']]},
+{f:0,t:'What counts as good',you:1,why:'"Good" is written down before the work. The scores at the end look at this list.',b:[[['gpt','gemini'],'What will this game be judged by? We each write our own list.','2 lists'],['gpt','I made one list out of the two.','criteria'],['gemini','I object: "fun" cannot be measured. Write "the first round ends within 2 minutes".','objection','bad'],['sen','The list is fine. I can still change it on the page later.','criteria','ok']]},
+{f:0,t:'Agreement',you:1,why:'The last big yes. Once the code starts, nobody comes back to you.',b:[['claude','One page: what, for whom, what sets it apart, technology, cost, and where it goes when done.','agreement'],['sen','Yes. Send it to its own branch on GitHub when done.','agreement','ok']]},
+{f:0,t:'Design direction',you:1,why:'Not pictures but three screens that react to a touch. No screen is coded before the choice.',b:[['motor','I collected the apps that are rising today, with their screens.','trends'],['claude','Three different directions as working screens. Not only the colour, the feel differs.','3 screens'],['sen','The second one.','design','ok']]},
+{f:0,t:'Models',you:1,why:'The engine keeps your ceiling at every call. A banned model never works.',b:[['claude','This table says who does what. Keep it?','table'],['sen','Keep it.','table','ok'],['motor','Your bans and your ceiling are set. For the jobs in the table I will not ask again.','limits','ok']]},
+{f:1,t:'Writing the plan',why:'A numbered rule must have a test. Without one it does not count as done.',b:[['claude','Every rule has a number. K1: an empty guess is refused. K2: one round a day.','plan'],['claude','I split the work into parts. Each part is something the player can do.','parts'],['claude','Shared names and decisions go in one file. Every worker reads it, so the parts fit together.','decisions']]},
+{f:1,t:'Checking the plan',why:'Right code for a wrong plan is the most expensive mistake.',b:[[['gpt','gemini'],'We have not seen the chat. We only compare the plan with the agreement.','plan'],['gpt','It does not say what happens to a round that is open at midnight.','gap','bad'],['claude','I added K9: a started round can end, its score counts for the old day.','plan'],['motor','READY. Before this word not a single line of code is written.','plan','ok']]},
+{f:2,t:'Preparation',why:'An old fault is not blamed on the new work, and a new one cannot hide.',b:[['motor','I opened a separate copy of the project. The working one is not touched.','part 1'],['motor','I ran every check and noted what was already broken.','part 1']]},
+{f:2,t:'Tests first',why:'Whoever writes the code does not write its tests, or they would fit its own mistakes.',b:[['gpt','There is no code yet. I wrote the flow the robot will play on the screen.','robot test',0,'d'],['gpt','There is no code yet. I wrote visible tests, hidden tests and the robot\'s flow.','tests',0,'oy'],['gemini','What did you miss? What if the same word is entered twice?','objection','bad','y'],['gpt','True, I added a test. I may also refuse a point and say why.','tests',0,'y'],['motor','The new tests fail now, as they should. If they passed on the old code, they would measure nothing.','red','bad'],['motor','I locked the tests. Nobody can change them now.','locked']]},
+{f:2,t:'Code',why:'After a failure the author gets a short summary, not the whole output. That saves tokens.',b:[['claude','I can see the visible tests but not change them. I write the code.','code'],['motor','I ran every check: nothing new is broken.','code','ok']],
+ x:[['Let a test fail',[['motor','K2 does not pass. The author gets a summary of the failure.','red','bad'],['claude','The dates were compared the wrong way. Fixed.','code'],['motor','Now everything passes.','code','ok']]],
+ ['Same failure twice',[['motor','The same failure again. I stop the blind tries.','red','bad'],['gpt','I look: is the code wrong, or the plan? If it is the code, my hint buys one more round.','cause'],['gpt','This time it is the plan: K9 goes against K2. This sentence has to change.','wrong plan','bad'],['claude','I corrected the plan and had it checked. The part starts again.','plan'],['motor','We settle this once ourselves. If it comes back, you get the choices.','code','ok']]],
+ ['A wrong test',[['claude','This test goes against the rule. I do not change it, I dispute it.','dispute','bad'],['gpt','I wrote it and decide once: that is right, I corrected it.','tests'],['motor','Locked again, and run.','code','ok']]],
+ ['Account is full',[['motor','This account reached its limit. The next one in the table takes over.','limit','bad'],['motor','Half-written files stay, finished stages are not paid for again. If all are full, I sleep until one opens.','handover']]]]},
+{f:2,t:'Hidden tests',why:'Catches code that was written only to pass the tests it could see.',b:[['motor','At low risk there are no hidden tests. This step is skipped.','skipped',0,'d'],['motor','Now I run the tests the author has never seen.','hidden',0,'oy'],['motor','They pass too.','hidden','ok','oy']],
+ x:[['Let a hidden test fail',[['motor','A hidden test failed. The author is told so, but does not see the test.','red','bad'],['claude','I fixed it for the whole rule, not for one example.','code'],['motor','Passed. There was one try; another failure would have left the work unverified.','hidden','ok']],'oy']]},
+{f:2,t:'Review',why:'There is no vote. Only a finding shown by a failing test changes the code.',b:[['gpt','I read the code without the author\'s explanation.','review'],['gemini','I am called only for a serious finding that could not be proven. There is none.','not needed',0,'o'],['gemini','I look only at security: sign-in, rights, data loss, leaks. At high risk this is a must.','security',0,'y'],['motor','No serious finding was proven. Small ones are noted.','review','ok']],
+ x:[['Find a serious bug',[['gpt','If two people finish at once, one is lost. I wrote a test that shows it.','claim','bad'],['motor','I ran the test and it failed. The claim is proven.','proven','bad'],['claude','Fixed.','code'],['motor','That test and all the others pass. It stays for good.','review','ok']]],
+ ['Claim without proof',[['gpt','I think this screen opens slowly.','claim','bad'],['motor','Its own test passes: it could not show it.','no proof'],['gemini','I tried to refute it: the data is loaded before, the claim is wrong.','refuted'],['motor','Both hold, so I drop it. With one missing I would not delete it but ask you.','review','ok']],'oy']]},
+{f:2,t:'Final check',why:'What counts is a pass in a clean copy, not the word "done".',b:[['motor','I try exactly this version again in a clean copy.','version 1'],['motor','Every rule has a passing test. Done.','done','ok'],['claude','Next part. They go one after another: fitting together matters more than speed.','part 2']],
+ x:[['Get stuck at night',[['motor','A part is stuck. Only what waits for it stops, the rest goes on.','stuck','bad'],['claude','I am the watch, woken just now. I read the short status page and let it try again.','watch'],['motor','Two tries at most. If they fail it is in the morning summary; your decisions wait for you.','summary','ok']]]]},
+{f:3,t:'The robot plays',why:'The robot looks at the screens, not you.',b:[['motor','I opened the app at phone and desktop size. I play the flows and tap at random too.','app'],['gpt','I compared the pictures with the plan and the design. A button runs over the edge.','overflow','bad'],['claude','Fixed. There are two rounds for this at most.','app','ok']]},
+{f:3,t:'Is it a whole product',why:'Not a trial version but something ready for real users.',b:[['motor','Empty, waiting, error and offline screens. First start, speed, icon, privacy page.','checks'],['motor','With something missing nobody says "finished". I check this list, not a model.','checks','ok']]},
+{f:3,t:'Scores',why:'No average: the lower score counts. A score is an opinion, not proof.',b:[['gpt','I scored it by the list agreed at the start.','score'],['gemini','I scored on my own. We argue once, then the lower one is written down.','score'],['motor','Everything is 8 or more.','8+','ok']],
+ x:[['Score below 8',[['gemini','Coming back: 6. There is no reason to open it tomorrow.','6','bad'],['claude','I did what it suggested: tomorrow\'s hint shows today.','better'],['gpt','I scored only the low one again: 8.','8','ok'],['motor','Two rounds at most. If it is still low, you are told why.','8','ok']]]]},
+{f:3,t:'Delivery',you:1,why:'You also hear what was not tested. Nobody promises "no bugs".',b:[['motor','I tried the joined version once more. It goes where the agreement says.','app','ok'],['claude','The app, its screens, the scores, what was tested, what was not, and your own steps.','delivery','ok'],['sen','I open it and play.','game','ok']],
+ x:[['High-risk work',[['motor','There is payment or sign-in in it. It does not reach the main branch until you say "send" for it.','waiting','bad'],['sen','Send.','your yes','ok']]]]}];
+const F=['Idea','Plan','Build','Finish'], R={d:['Low',6,'200k',3,'Screens, texts, colours. A robot tests, one model reviews. A very small change also skips the review.'],o:['Medium',15,'350k',3,'Accounts and rules. Hidden tests run; a second model looks only at what the first reviewer could not prove.'],y:['High',19,'600k',4,'Sign-in, payment, deleting data. The tests are argued over, two models review. The second reviewer looks only at security, and nothing reaches the main branch without you.']};
+const el=(t,a={},...k)=>{const e=document.createElementNS(NS,t);for(const n in a)e.setAttribute(n,a[n]);e.append(...k);return e};
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let i=0,j=0,extra=null,risk='o',timer=0,open=null;
+const fits=(only)=>!only||only.includes(risk);
+const beats=()=>{const s=S[i],m=s.b.filter(b=>fits(b[4]));return extra===null?m:s.x[extra][1]};
+const cur=()=>beats()[Math.min(j,beats().length-1)];
+
+{const box=(x,y,width,height,rx,m={})=>el('rect',{x,y,width,height,rx,...m}),path=(d,m={})=>el('path',{d,...m}),dot=(cx,cy,r,m={})=>el('circle',{cx,cy,r,...m});
+ const stops=(id,a)=>el('linearGradient',{id,x1:0,y1:0,x2:0,y2:1},...a.map(([o,c,p])=>el('stop',{offset:o,'stop-color':c,'stop-opacity':p})));
+ const lit=(s)=>{const e=s.cloneNode();e.removeAttribute('class');e.setAttribute('fill','url(#lit)');return[s,e]};
+ const steel='#7d8782';
+ const hat={sen:x=>[path(`M${x-19} 70q-4-27 19-27t19 27q-5-11-19-11t-19 11z`,{fill:'#5a4a3a'})],
+  claude:x=>[path(`M${x-22} 68a22 21 0 0 1 44 0`,{fill:'none',stroke:steel,'stroke-width':3.5}),box(x-27,62,8,16,4,{fill:steel}),box(x+19,62,8,16,4,{fill:steel})],
+  gpt:x=>[path(`M${x-8} 52l-4-8M${x+8} 52l4-8`,{class:'limb',style:'stroke-width:3'}),dot(x-13,42,3,{class:'skin'}),dot(x+13,42,3,{class:'skin'})],
+  gemini:x=>[path(`M${x-17} 54q17-15 34 0z`,{class:'skin'}),path(`M${x-23} 55h46`,{stroke:steel,'stroke-width':3.5,'stroke-linecap':'round'})],motor:()=>[]};
+ const face=(x)=>[path(`M${x-10} 68q2.500 2.500 5 0M${x+5} 68q2.500 2.500 5 0`,{class:'asleep'}),el('g',{class:'awake'},box(x-10,64,5.5,7.5,2.7,{fill:'#fff'}),box(x+4.500,64,5.5,7.5,2.7,{fill:'#fff'}))];
+ const g=$('scene');
+ g.append(el('defs',{},stops('lit',[[0,'#fff',.34],[.45,'#fff',0],[1,'#000',.34]]),stops('steel',[[0,'#5a6660',1],[.3,'#3a4440',1],[1,'#232b28',1]]),el('radialGradient',{id:'halo'},el('stop',{offset:0,'stop-color':'#fff','stop-opacity':.8}),el('stop',{offset:1,'stop-color':'#fff','stop-opacity':0})),el('mask',{id:'soft',maskContentUnits:'objectBoundingBox'},el('rect',{width:1,height:1,fill:'url(#halo)'}))),
+  path('M0 30h360M0 104h360',{stroke:'#1c2320','stroke-width':1.5}));
+ for(const w of IDS){const x=X(w),n=el('g',{class:`who ${w}`,'data-w':w,role:'button',tabindex:0,'aria-pressed':'false','aria-label':`${P[w][0]}: jobs`});
+  const t=el('text',{x,y:187});t.textContent=P[w][0];
+  n.append(el('ellipse',{cx:x,cy:84,rx:46,ry:70,class:'glow',mask:'url(#soft)'}));
+  if(w==='motor'){const teeth=el('g',{id:'gear'},dot(x,112,9,{fill:'none',stroke:'#0f1312','stroke-width':4}),path(`M${x} 100v24M${x-12} 112h24M${x-8.5} 103.500l17 17M${x+8.5} 103.500l-17 17`,{stroke:'#0f1312','stroke-width':3}));
+   n.append(el('g',{class:'body'},path(`M${x+16} 50V34`,{stroke:steel,'stroke-width':5,'stroke-linecap':'round'}),...lit(box(x-26,50,52,86,9,{class:'skin'})),box(x-18,58,36,24,7,{fill:'#0a0d0c'}),...face(x),teeth))}
+  else{const human=w==='sen';n.append(el('g',{class:'body'},...lit(box(x-17,88,34,48,human?15:12,{class:'skin'})),...(human?[]:[box(x-9,98,18,12,4,{fill:'#0f1312',opacity:.55})]),
+   box(x-5,83,10,8,3,{fill:human?'#c99b78':'#2b3431'}),...(human?[box(x-18,49,36,37,17,{fill:'#e3b48f'}),path(`M${x-9} 68q2 2 4 0M${x+5} 68q2 2 4 0`,{class:'asleep',style:'stroke:#5a4a3a'}),el('g',{class:'awake'},dot(x-7,68,2.4,{fill:'#2b211a'}),dot(x+7,68,2.4,{fill:'#2b211a'}),path(`M${x-5} 76q5 4 10 0`,{fill:'none',stroke:'#2b211a','stroke-width':1.8,'stroke-linecap':'round'})),...hat.sen(x)]
+    :[...hat[w](x),...lit(box(x-22,51,44,34,13,{class:'skin'})),box(x-16,58,32,20,9,{fill:'#0a0d0c'}),...face(x)]),
+   path(`M${x-19} 96q-6 10-2 20`,{class:'limb arm'}),path(`M${x+19} 96q6 10 2 20`,{class:'limb arm'})))}
+  n.append(t,box(x-34,28,68,165,12,{fill:'transparent',class:'hit'}));n.onclick=()=>{open=open===w?null:w;who()};n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.onclick()}};g.append(n)}
+ g.append(box(4,146,352,18,9,{fill:'url(#steel)','pointer-events':'none'}),path('M10 147.500H350',{class:'tread','pointer-events':'none'}),...Array.from({length:14},(_,k)=>dot(18+k*25,156.500,4,{fill:'#171c1a',stroke:'#6b7771','stroke-width':1.4,'pointer-events':'none'})),
+  el('g',{id:'crate','pointer-events':'none'},box(-33,119,66,27,7,{class:'face'}),box(-33,119,66,27,7,{fill:'url(#lit)'}),el('text',{x:0,y:136.500,id:'lab'})))}
+
+function who(){for(const n of $('scene').querySelectorAll('.who'))n.setAttribute('aria-pressed',String(n.dataset.w===open));const c=$('who');c.hidden=!open;if(!open)return;
+ c.innerHTML=`<button class="x" aria-label="Close">×</button><h2 style="color:var(--${open})">${P[open][0]}</h2><p class="note">${P[open][1]}</p><ul>${JOBS[open].map(([a,b])=>`<li><b>${a}</b>${b?`<span>${b}</span>`:''}</li>`).join('')}</ul>`;
+ c.querySelector('.x').onclick=()=>{open=null;who()};if(innerWidth<860)c.scrollIntoView({block:'nearest',behavior:calm?'auto':'smooth'})}
+function draw(){
+ const s=S[i],all=beats();j=Math.min(j,all.length-1);const [w,text,label,tone]=cur(),ws=[w].flat();
+ for(const n of $('scene').querySelectorAll('.who'))n.classList.toggle('on',ws.includes(n.dataset.w));
+ const x=ws.reduce((a,b)=>a+X(b),0)/ws.length;$('crate').style.transform=`translateX(${x}px)`;$('crate').setAttribute('class',tone||'');$('lab').textContent=label;
+ $('scene').classList.add('move');clearTimeout(draw.t);draw.t=setTimeout(()=>$('scene').classList.remove('move'),850);
+ const say=$('say');say.className=tone||'';say.style.setProperty('--at',Math.max(7,Math.min(93,(x/360*100-50)*1.08+50)));$('name').textContent=ws.map(q=>P[q][0]).join(' and ');const p=$('text');p.textContent=text;p.replaceWith(p.cloneNode(true));
+ $('title').textContent=s.t;$('count').textContent=`${j+1}/${all.length}`;$('why').textContent=s.why;
+ $('breaks').innerHTML=(s.x||[]).map((q,k)=>fits(q[2])?`<button class="break" data-k="${k}" aria-pressed="${extra===k}">${q[0]}</button>`:'').join('');
+ for(const b of $('breaks').children)b.onclick=()=>{const k=+b.dataset.k;extra=extra===k?null:k;j=0;draw()};
+ const last=i===S.length-1&&j===all.length-1;$('next').textContent=last?'Start again':j<all.length-1?'Next':extra!==null?'Back to the route':`Next: ${S[i+1].t}`;$('prev').disabled=!i&&!j&&extra===null;
+ $('phases').innerHTML=F.map((f,k)=>{const own=S.map((q,n)=>n).filter(n=>S[n].f===k),done=own.filter(n=>n<i).length+(s.f===k?(j+1)/all.length:0);return`<button data-k="${own[0]}" aria-current="${s.f===k}">${f}<i><b style="width:${Math.min(100,done/own.length*100)}%"></b></i></button>`}).join('');
+ $('map').innerHTML=S.map((q,n)=>{const m=q.b.filter(b=>fits(b[4])),c=[...new Set(m.flatMap(b=>b[0]))].filter(z=>z!=='sen');return`${!n||S[n-1].f!==q.f?`<li><h3>${F[q.f]}${q.f===2?' (again for every part)':''}</h3></li>`:''}<li><button data-k="${n}" class="${n<i?'past':n===i?'now':''} ${q.t==='Hidden tests'&&risk==='d'?'off':''}" ${n===i?'aria-current="step"':''}><span>${q.t}${q.you?' <span class="tag">you</span>':''}</span><span class="dots">${c.map(z=>`<i title="${P[z][0]}" style="background:var(--${z})"></i>`).join('')}</span></button></li>`}).join('');
+ for(const b of document.querySelectorAll('#map button,#phases button'))b.onclick=()=>{go(+b.dataset.k);if(innerWidth<860)scrollTo({top:$('phases').offsetTop-8,behavior:calm?'auto':'smooth'})};
+ const r=R[risk];$('risk').innerHTML=Object.entries(R).map(([k,v])=>`<button data-k="${k}" aria-pressed="${k===risk}">${v[0]}</button>`).join('');for(const b of $('risk').children)b.onclick=()=>{risk=b.dataset.k;extra=null;j=0;draw()};
+ $('nums').innerHTML=`<div><b>${r[1]}</b><span>model calls at most</span></div><div><b>${r[2]}</b><span>token cap</span></div><div><b>${r[3]}</b><span>writing rounds at most</span></div>`;$('riskSay').textContent=r[4];
+ try{localStorage.setItem('how',JSON.stringify([i,risk]))}catch{}
+}
+function go(n){i=n;j=0;extra=null;draw()}
+function fwd(){if(j<beats().length-1){j++;draw()}else if(extra!==null){extra=null;j=beats().length-1;draw()}else if(i<S.length-1)go(i+1);else{stop();go(0)}}
+function back(){if(j){j--;draw()}else if(extra!==null){extra=null;j=beats().length-1;draw()}else if(i){i--;j=99;draw()}}
+const icon=(on)=>`<svg viewBox="0 0 24 24" fill="currentColor"><path d="${on?'M7 5h4v14H7zM13 5h4v14h-4z':'M8 5v14l11-7z'}"/></svg>`;
+function stop(){clearTimeout(timer);timer=0;$('play').innerHTML=icon(false);$('play').setAttribute('aria-pressed','false')}
+function tick(){timer=setTimeout(()=>{if(i===S.length-1&&j===beats().length-1)return stop();fwd();tick()},1700+cur()[1].length*42)}
+$('next').onclick=()=>{stop();fwd()};$('prev').onclick=()=>{stop();back()};
+$('play').onclick=()=>{if(timer)return stop();$('play').innerHTML=icon(true);$('play').setAttribute('aria-pressed','true');fwd();tick()};
+addEventListener('keydown',e=>{if(e.key==='ArrowRight'){stop();fwd()}if(e.key==='ArrowLeft'){stop();back()}});
+try{const v=JSON.parse(localStorage.getItem('how'));if(v&&S[v[0]]&&R[v[1]]){i=v[0];risk=v[1]}}catch{}
+$('back').onclick=e=>{if(document.referrer.startsWith(location.origin)&&history.length>1){e.preventDefault();history.back()}};
+stop();draw();
+}</script></body></html>

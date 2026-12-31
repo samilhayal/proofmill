@@ -77,6 +77,12 @@ export function findUsage(value: unknown): Usage | undefined {
   return found;
 }
 
+/** Tokens at what they cost: a cached one counts a tenth. Claude reports cached input apart, the others inside the input. */
+export function weighted(family: string | null, u: Pick<Usage, 'inputTokens' | 'cachedInputTokens' | 'outputTokens'>): number {
+  const [i, c] = [u.inputTokens ?? 0, u.cachedInputTokens ?? 0];
+  return (family === 'claude' || c > i ? i : i - c) + c / 10 + (u.outputTokens ?? 0);
+}
+
 /** Rough estimate used only when a CLI reports nothing: ~4 characters per token. */
 export function estimateUsage(prompt: string, answer: string): Usage {
   return { inputTokens: Math.ceil(prompt.length / 4), outputTokens: Math.ceil(answer.length / 4), estimated: true };

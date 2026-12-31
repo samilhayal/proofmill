@@ -10,8 +10,8 @@ import type { TaskRun } from '../task-run.ts';
 
 const line = (s: string, max = 600) => redactSecrets(s).text.replace(/\s+/g, ' ').trim().slice(0, max);
 
-/** 'plan' when the plan must change (the report says how), a hint when the code is wrong, undefined when nobody could say. */
-export async function askThePlan(t: TaskRun, failures: string[]): Promise<'plan' | { hint: string } | undefined> {
+/** 'plan' when the plan must change (the report says how), a hint when the code is wrong, `wrongTest` when a locked test is, undefined when nobody could say. */
+export async function askThePlan(t: TaskRun, failures: string[]): Promise<'plan' | { hint: string } | { wrongTest: string; park: () => void } | undefined> {
   if (t.overCap('plan-return')) return undefined;
   const tests = t.acceptance.map((f) => `## ${f}\n${t.readTest(f)}`).join('\n\n');
   const diff = t.git(t.dir, ['diff', '--cached', t.testsCommit]).out;
@@ -33,8 +33,13 @@ export async function askThePlan(t: TaskRun, failures: string[]): Promise<'plan'
     t.log('plan-return', true, `the plan holds, the code is wrong: ${problem}`);
     return { hint: `\n\nAnother model read the request, the tests and your change. What it says is wrong in the code: ${problem} Suggested: ${suggestion}` };
   }
-  t.report.replan = { cause: answer.cause, where, problem, owner: answer.who_decides === 'owner', suggestion };
-  t.log('plan-return', false, `back to the plan (${answer.cause === 'test' ? 'a test is wrong' : 'the request is wrong or unclear'}): ${where}: ${problem}`);
-  t.ask(`${answer.who_decides === 'owner' ? 'the owner decides' : 'correct the plan, then run this part again'}: ${where}: ${problem} → ${suggestion}`);
+  const cause = answer.cause;
+  const park = () => {
+    t.report.replan = { cause, where, problem, owner: answer.who_decides === 'owner', suggestion };
+    t.log('plan-return', false, `back to the plan (${answer.cause === 'test' ? 'a test is wrong' : 'the request is wrong or unclear'}): ${where}: ${problem}`);
+    t.ask(`${answer.who_decides === 'owner' ? 'the owner decides' : 'correct the plan, then run this part again'}: ${where}: ${problem} → ${suggestion}`);
+  };
+  if (answer.cause === 'test' && answer.who_decides !== 'owner') return { wrongTest: `${where}: ${problem} ${suggestion}`, park };
+  park();
   return 'plan';
 }

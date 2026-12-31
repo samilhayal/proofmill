@@ -108,6 +108,8 @@ test('high risk: the same claim rated higher by the second reviewer keeps the hi
 // ── Two models argue: over the tests, and over what neither review could prove ──
 
 const talk = { risk: 'medium' as const, third: true };
+/** The critic of the tests and a second full review are paid for only here. */
+const costly = { risk: 'high' as const, third: true };
 const good: Handler = (c) => { write(c.cwd, 'slug.mjs', GENERAL); return { text: 'done' }; };
 const nothing: Handler = () => ({ output: { points: [] } });
 const report1 = (over: object): Handler => () => ({ output: { summary: 's', missing_context: [], findings: [{ severity: 'high', file: 'slug.mjs', line: 1, claim: 'double spaces give two dashes', evidence: 'slug.mjs:1', fix: 'collapse', test: { path: '', content: '' }, ...over }] } });
@@ -129,9 +131,9 @@ test('tests: a second model says what they forgot; the writer adds it, but may n
     acceptance: acceptanceHandler,
     produce: (c) => { assert.match(c.prompt, /slug\.empty/); assert.doesNotMatch(c.prompt, /slug\.hidden|Proofmill Rocks/); return good(c, undefined!, undefined!); },
     review: noFindings,
-  }, talk);
+  }, costly);
   assert.equal(report.status, 'tamamlandi', JSON.stringify(report.steps, null, 1));
-  assert.deepEqual(calls, ['acceptance', 'tests-critic', 'tests-answer', 'produce-0', 'review', 'review-second']);
+  assert.deepEqual(calls, ['acceptance', 'tests-critic', 'tests-answer', 'produce-0', 'review', 'review-security']);
   assert.deepEqual([seen[0], seen[2]], ['claude', 'gemini'], 'the critic is neither the writer of the tests nor of the code');
   assert.match(seen[1], /hidden: test\/slug\.hidden/);
   assert.equal(branchFile('test/slug.test.mjs'), VISIBLE);
@@ -140,12 +142,14 @@ test('tests: a second model says what they forgot; the writer adds it, but may n
   assert.match(notes, /2 point\(s\) by claude, 1 accepted by the writer; rejected: the request asks for it/);
 });
 
-test('tests: a critic that fails or finds nothing changes nothing; low risk never asks one', async () => {
+test('tests: a critic that fails or finds nothing changes nothing; below high risk nobody is asked', async () => {
   for (const critic of [nothing, () => ({ fail: 'limit' })] as Handler[]) {
-    const { report, calls } = await run('feature', BASE_FILES, { 'tests-critic': critic, acceptance: acceptanceHandler, produce: good, review: noFindings }, talk);
+    const { report, calls } = await run('feature', BASE_FILES, { 'tests-critic': critic, acceptance: acceptanceHandler, produce: good, review: noFindings }, costly);
     assert.equal(report.status, 'tamamlandi', JSON.stringify(report.steps, null, 1));
-    assert.ok(!calls.includes('tests-answer'));
+    assert.ok(calls.includes('tests-critic') && !calls.includes('tests-answer'));
   }
+  const medium = await run('feature', BASE_FILES, { acceptance: acceptanceHandler, produce: good, review: noFindings }, talk);
+  assert.deepEqual(medium.calls, ['acceptance', 'produce-0', 'review']);
   const files = { ...BASE_FILES, 'test/a.test.mjs': "import {test} from 'node:test';\ntest('a', () => {});\n" };
   const small = await run('quick', files, { produce: good, review: noFindings }, { risk: 'low', third: true });
   assert.deepEqual(small.calls, ['produce-0', 'review']);
@@ -157,7 +161,6 @@ test('review: what one reviewer could not prove, the other proves with a test, a
     'tests-critic': nothing, acceptance: acceptanceHandler, produce: good,
     rebut: (c, w, s) => { judges.push(w.family); return verdict({ stands: true, reason: 'A  B', test: SPACES })(c, w, s); },
     'finding-fix': (c) => { write(c.cwd, 'slug.mjs', "export const slug = (s) => s.toLowerCase().split(/ +/).join('-');\n"); return { text: 'done' }; },
-    'review-second': noFindings,
     review: report1({}),
   }, talk);
   assert.equal(report.status, 'tamamlandi', JSON.stringify(report.steps, null, 1));
@@ -167,7 +170,7 @@ test('review: what one reviewer could not prove, the other proves with a test, a
 });
 
 test('review: a finding is closed only when its own test passes and the other model refutes it; a vote is not enough', async () => {
-  const base = { 'tests-critic': nothing, acceptance: acceptanceHandler, produce: good, rebut: verdict({}), 'review-second': noFindings };
+  const base = { 'tests-critic': nothing, acceptance: acceptanceHandler, produce: good, rebut: verdict({}) };
   const closed = await run('feature', BASE_FILES, { ...base, review: report1({ test: IMAGINED }) }, talk);
   assert.equal(closed.report.status, 'tamamlandi', JSON.stringify(closed.report.steps, null, 1));
   assert.match(closed.report.steps.map((s) => s.note).join('\n'), /is dropped: its own test passes and the other reviewer refutes it: the request never says so/);
@@ -177,17 +180,17 @@ test('review: a finding is closed only when its own test passes and the other mo
 });
 
 test('review: a finding both reviewers made on their own is not argued over', async () => {
-  const { report, calls } = await run('feature', BASE_FILES, { 'tests-critic': nothing, acceptance: acceptanceHandler, produce: good, review: report1({}) }, talk);
+  const { report, calls } = await run('feature', BASE_FILES, { 'tests-critic': nothing, acceptance: acceptanceHandler, produce: good, review: report1({}) }, costly);
   assert.equal(report.findings.length, 1);
   assert.ok(!calls.includes('rebut'));
   assert.equal(report.status, 'beklemede');
 });
 
 test('the models stop arguing once most of the token cap is used; the work goes on', async () => {
-  const { report, calls } = await run('feature', BASE_FILES, { acceptance: (c, w, s) => ({ ...acceptanceHandler(c, w, s), tokens: 220_000 }), produce: good, review: noFindings }, talk);
+  const { report, calls } = await run('feature', BASE_FILES, { acceptance: (c, w, s) => ({ ...acceptanceHandler(c, w, s), tokens: 370_000 }), produce: good, review: noFindings }, costly);
   assert.equal(report.status, 'tamamlandi', JSON.stringify(report.steps, null, 1));
-  assert.deepEqual(calls, ['acceptance', 'produce-0', 'review']);
-  assert.match(report.steps.map((s) => s.note).join('\n'), /no second opinion: 220000 of 350000/);
+  assert.deepEqual(calls, ['acceptance', 'produce-0', 'review', 'review-security'], 'the security review is no argument: it is required');
+  assert.match(report.steps.map((s) => s.note).join('\n'), /no second opinion: 370000 of 600000/);
 });
 
 // ── Robot flows written with the tests ──

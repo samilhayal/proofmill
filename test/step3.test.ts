@@ -217,6 +217,9 @@ test('baseline: only newly broken tests block; unknown attribution goes to the o
   assert.equal(v.blocking, true);
   assert.deepEqual(v.newFailures, ['new B']);
   assert.deepEqual(compareToBaseline(redBefore, g(true, [])).fixed, ['old A']);
+  // Two files with a test of the same name: a second failure of that name is new.
+  assert.deepEqual(compareToBaseline(redBefore, g(false, ['old A', 'old A'])).newFailures, ['old A']);
+  assert.deepEqual(compareToBaseline(redBefore, g(false, ['old A', 'new B', 'new B'])).newFailures, ['new B']);
   assert.equal(compareToBaseline(baselineOf(g(true, [])), g(false, ['x'])).blocking, true);
   const unknown = compareToBaseline(redBefore, g(false, [], 10, false));
   assert.equal(unknown.needsOwner, true);

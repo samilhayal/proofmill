@@ -11,10 +11,12 @@ import { loadRegistry, SKILL_CACHE, syncSkills } from '../skills/registry.ts';
 import { detect, unsupported, type Found } from './detect.ts';
 import { looser, refusal } from '../router/limits.ts';
 import { change, FAMILY_NAME, HELP, jobTable, propose, shares } from './propose.ts';
-import { hasSettings, projectFile, readSettings, settingsFor, settingsPath, writeProjectModels, SettingsError, writeSettings, type Answers, type Settings } from './settings.ts';
+import { hasSettings, projectFile, readSettings, settingsFor, settingsPath, SETUP, writeProjectModels, SettingsError, writeSettings, type Answers, type Settings } from './settings.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOGIN: Record<Found['cli'], string> = { claude: 'claude auth login', codex: 'codex login', agy: 'agy login' };
+/** Only those that come from npm, which whoever runs this has. */
+const INSTALL: Partial<Record<Found['cli'], string>> = { claude: 'npm install -g @anthropic-ai/claude-code', codex: 'npm install -g @openai/codex' };
 
 export interface Talk {
   say: (line: string) => void;
@@ -37,7 +39,7 @@ export function foundLines(found: Found[]): string[] {
   return [
     'Bu bilgisayarda bulunanlar (token harcanmadı)',
     ...found.map((f) => {
-      const say = !f.installed ? 'kurulu değil' : !f.signedIn ? `giriş yapılmamış; giriş için: ${LOGIN[f.cli]}` : [
+      const say = !f.installed ? `kurulu değil${INSTALL[f.cli] ? `; üyeliğin varsa: ${INSTALL[f.cli]}` : ''}` : !f.signedIn ? `giriş yapılmamış; giriş için: ${LOGIN[f.cli]}` : [
         'giriş var', f.plan && `paket: ${f.plan}`, f.models.length > 4 ? `${f.models.length} model` : f.models.join(', '),
         f.works && commandState(f), f.extra && `ek hesap, kendiliğinden kullanılmaz: hesap=+${f.id}`,
       ].filter(Boolean).join(' · ');
@@ -130,13 +132,13 @@ export async function projectModels(repo: string, o: { words?: string; save?: bo
   let s = now;
   if (o.words || o.save) {
     const found = (await (o.find ?? (() => detect({ tryAccounts: false })))()).filter((f) => base.accounts.some((a) => a.id === f.id));
-    if (/(^|\s)(yasak|blocked|hesap|accounts|kota|usage)=/.test(o.words ?? '')) throw new SettingsError('hesaplar, kota ve yasak projeler yalnız kurulumda değişir: node setup.mjs');
+    if (/(^|\s)(yasak|blocked|hesap|accounts|kota|usage)=/.test(o.words ?? '')) throw new SettingsError(`hesaplar, kota ve yasak projeler yalnız kurulumda değişir: ${SETUP}`);
     const start = stillFits(found, { ...now.answers, use: base.accounts.map((a) => a.id), usage: base.answers.usage, block: base.blockedProjects }, say);
     const next = change(found, start, o.words ?? '');
     if (o.allow) next.allow = { ...next.allow, [o.allow[0]]: o.allow[1] };
     const freed = (base.answers.ban ?? []).filter((w) => !next.ban?.includes(w));
-    if (freed.length) throw new SettingsError(`${freed.join(', ')} kurulumda yasaklanmış; yasağı yalnız kurulum kaldırır: node setup.mjs`);
-    if (looser(next.ceiling, base.answers.ceiling)) throw new SettingsError(`kurulumdaki üst sınır ${base.answers.ceiling}; bir proje onu yalnız düşürebilir. Yükseltmek için: node setup.mjs`);
+    if (freed.length) throw new SettingsError(`${freed.join(', ')} kurulumda yasaklanmış; yasağı yalnız kurulum kaldırır: ${SETUP}`);
+    if (looser(next.ceiling, base.answers.ceiling)) throw new SettingsError(`kurulumdaki üst sınır ${base.answers.ceiling}; bir proje onu yalnız düşürebilir. Yükseltmek için: ${SETUP}`);
     s = propose(found, next);
   }
   settingsLines(s).forEach((l) => say(l));
@@ -220,7 +222,7 @@ export async function runSetup(o: SetupOptions = {}): Promise<number> {
   foundLines(found).forEach((l) => say(l));
   say('');
   if (!found.some((f) => f.signedIn)) {
-    say("Proofmill'in en az bir hesaba ihtiyacı var. claude, codex ya da agy programlarından birini kur, giriş yap, bunu yeniden çalıştır.");
+    say("Proofmill'in en az bir hesaba ihtiyacı var. Yukarıdan üyeliğin olan birinin komutunu çalıştır, giriş yap, sonra bu kurulumu yeniden başlat.");
     return 1;
   }
   let before: Answers = {};

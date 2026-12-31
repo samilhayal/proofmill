@@ -5,6 +5,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Family } from '../agents/types.ts';
 import type { DailyCap } from '../router/budget.ts';
 import type { Policy } from '../router/policy.ts';
@@ -62,6 +63,9 @@ export interface Settings {
 
 export class SettingsError extends Error {}
 
+/** The command that sets up, whole: it works from any folder. */
+export const SETUP = `node "${path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'setup.mjs')}"`;
+
 export function settingsPath(): string {
   if (process.env.PROOFMILL_SETTINGS) return process.env.PROOFMILL_SETTINGS;
   // A test that forgot its own settings must never read the owner's.
@@ -79,14 +83,14 @@ export const hasSettings = (): boolean => existsSync(settingsPath());
 
 /** Throws when there is no usable file: nothing runs on guessed settings. */
 export function readSettings(file = settingsPath()): Settings {
-  if (!existsSync(file)) throw new SettingsError('kurulum yapılmamış; önce çalıştır: node setup.mjs');
+  if (!existsSync(file)) throw new SettingsError(`kurulum yapılmamış; önce çalıştır: ${SETUP}`);
   let s: Settings;
   try {
     s = JSON.parse(readFileSync(file, 'utf8')) as Settings;
   } catch (e) {
     throw new SettingsError(`ayar dosyası okunamıyor (${file}): ${(e as Error).message}`);
   }
-  if (s?.version !== 1 || !Array.isArray(s.accounts) || !s.policy?.roles || !s.caps) throw new SettingsError(`ayar dosyası eksik (${file}); yeniden kur: node setup.mjs`);
+  if (s?.version !== 1 || !Array.isArray(s.accounts) || !s.policy?.roles || !s.caps) throw new SettingsError(`ayar dosyası eksik (${file}); yeniden kur: ${SETUP}`);
   if (!Array.isArray(s.blockedProjects) || s.blockedProjects.some((p) => typeof p !== 'string' || !p.trim())) {
     throw new SettingsError(`${file}: blockedProjects bir ad listesi olmalı`);
   }

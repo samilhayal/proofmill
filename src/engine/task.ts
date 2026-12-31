@@ -29,13 +29,14 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { MODE_BUDGET, TASK_BUDGET, VERIFY_RESERVE } from '../router/budget.ts';
 import { baselineOf } from '../gates/baseline.ts';
 import { loadGates, runGate } from '../gates/gates.ts';
 import { findingsOf, type FindingRow } from '../review/findings.ts';
-import type { Risk, TaskStatus } from '../store/db.ts';
+import { redactSecrets } from '../security/redact.ts';
+import type { Risk, Store, TaskStatus } from '../store/db.ts';
 import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree, resolveCommit, worktreesDir } from '../worktree/worktree.ts';
 import { finalVerify } from './stages/final.ts';
 import { hiddenStage } from './stages/hidden.ts';
@@ -43,12 +44,12 @@ import { produce } from './stages/produce.ts';
 import { reviewStage } from './stages/review.ts';
 import { readSettings, settingsPath } from '../setup/settings.ts';
 import { testsFirst } from './stages/tests-first.ts';
-import { beat, claimCheckpoint, dropCheckpoint, openCheckpoint, saveCheckpoint, STAGES, type Stage, type TaskCheckpoint } from './checkpoint.ts';
+import { beat, checkpointOf, claimCheckpoint, dropCheckpoint, openCheckpoint, saveCheckpoint, STAGES, type Stage, type TaskCheckpoint } from './checkpoint.ts';
 import { decisionsCut, decisionsSection, pickRules, withRules } from './rules.ts';
 import { leftoverRules } from './leftover.ts';
 import { loadHidden } from '../tests/hidden.ts';
 import { makeGit, publishBranch, TaskRun, type Checked } from './task-run.ts';
-import { TaskError, type TaskOptions, type TaskReport } from './task-types.ts';
+import { TaskError, type Mode, type TaskOptions, type TaskReport } from './task-types.ts';
 
 export { riskOfChange, TaskError, type Mode, type StepLog, type TaskOptions, type TaskReport } from './task-types.ts';
 
@@ -317,6 +318,25 @@ async function work(t: TaskRun, cp: TaskCheckpoint, resumed?: string): Promise<T
 function forgetCutReview(t: TaskRun): void {
   t.store.db.prepare("DELETE FROM findings WHERE task_id = ? AND status = 'tespit'").run(t.taskId);
   for (const f of findingsOf(t.store, t.taskId).filter((x) => x.status === 'kanitlandi')) t.ask(`before the run was cut off a test proved finding #${f.id} (${f.file ?? '?'}:${f.line ?? '?'}): ${f.claim}; it was not fixed`);
+}
+
+/** The report of a task somebody closed by hand: without it nobody can tell later why it never ended. */
+export function reportClosed(repo: string, store: Store, taskId: number, why: string): string {
+  const row = store.task(taskId);
+  const run = store.db.prepare('SELECT mode FROM runs WHERE id = ?').get(row.run_id) as { mode: Mode };
+  const cp = checkpointOf(store, 'task', taskId)?.data as TaskCheckpoint | undefined;
+  const file = path.join(repo, '.proofmill', 'reports', `task-${taskId}.md`);
+  const note = `closed by hand after "${cp?.stage ?? 'start'}": ${why || 'no reason given (tasks --abandon N --why "...")'}`;
+  if (existsSync(file)) {
+    writeFileSync(file, `${readFileSync(file, 'utf8').trimEnd()}\n\n## Kapatıldı\n- ${redactSecrets(note).text}\n`);
+    return file;
+  }
+  return writeReport(repo, {
+    taskId, runId: row.run_id, mode: run.mode, risk: row.risk, status: row.status, asks: [],
+    steps: [...(cp?.state?.report.steps ?? []), { step: 'closed', ok: false, note }],
+    findings: findingsOf(store, taskId).map((f: FindingRow) => ({ id: f.id, severity: f.severity, status: f.status, claim: f.claim })),
+    spend: store.spendOf(taskId),
+  }, cp?.options.request ?? (store.db.prepare('SELECT title FROM tasks WHERE id = ?').get(taskId) as { title: string }).title);
 }
 
 const k = (n: number) => `${(n / 1000).toFixed(1)}k`;

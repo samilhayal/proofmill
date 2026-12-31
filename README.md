@@ -44,15 +44,16 @@ an address and your password.
 
 Tell your coding agent:
 
-> Clone this repository, read `docs/guide.md` and set it up with me.
+> Set up https://github.com/samilhayal/proofmill with me.
 
-Or do it yourself. You need Node.js 24, git, and `claude`, `codex` or `agy` signed in:
+Or run one line yourself:
 
 ```
-git clone <repository url> proofmill
-cd proofmill
-node setup.mjs
+npx -y --allow-git=all github:samilhayal/proofmill
 ```
+
+It finds the memberships on your computer, shows who will do what, and saves nothing until you press Enter. Run the same line
+again to update. You need [Node.js 24](https://nodejs.org), git, and `claude`, `codex` or `agy` signed in.
 
 Then open your chat and say:
 

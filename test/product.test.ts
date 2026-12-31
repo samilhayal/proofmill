@@ -325,6 +325,14 @@ test('night: work that is ready only after the hours are over waits for the owne
   assert.match(text, /TESLİM EDİLMEDİ/);
 });
 
+test('night: when the owner\'s token limit is reached nobody sleeps on or is woken; the owner is told how to go on', async () => {
+  let slept = 0;
+  const full = { ...part('b'), ok: false, state: 'durdu', note: 'project token limit: 9 of 9 used' };
+  const { r, asked, text } = await night({ sleep: async () => { slept++; }, start: async () => ({ ...team([done('a')]), ok: false, paused: true, parts: [done('a'), full], stuck: [{ part: full, held: [] }] }) as never });
+  assert.deepEqual([r.ok, slept, asked.length], [false, 0, 0]);
+  assert.match(text, /token sınırı doldu[\s\S]*\+500k/);
+});
+
 test('night: a full account is slept through until it opens, without a model', async () => {
   let clock = Date.parse('2026-12-31T01:00:00Z');
   const opens = clock + 3 * 3600_000;
@@ -413,9 +421,9 @@ test('panel on the phone: nothing is open before there is a password, and nothin
     assert.doesNotMatch(readFileSync(path.join(path.dirname(settingsPath()), 'telefon.json'), 'utf8'), /mavi/);
 
     const door = await out('/');
-    assert.match(door.text, /<title>Giriş/);
+    assert.match(door.text, /type="password"/);
     assert.ok(!door.text.includes(path.basename(repo)), 'not even the project is named');
-    for (const url of ['/durum', '/ihtiyac', '/modeller', '/telefon']) assert.equal((await out(url)).status, 401, url);
+    for (const url of ['/durum', '/ihtiyac', '/modeller', '/telefon', '/how']) assert.equal((await out(url)).status, 401, url);
     assert.equal((await enter(good, { origin: 'https://evil.example' })).status, 401);
     assert.equal((await out('/', { host: '127.0.0.1' })).status, 403);
 
@@ -423,6 +431,7 @@ test('panel on the phone: nothing is open before there is a password, and nothin
     assert.match(first.cookie!, /^__Host-pm=[\w-]{43}; HttpOnly; Secure; SameSite=Lax/);
     const cookie = first.cookie!.split(';')[0];
     assert.equal((await out('/durum', { cookie })).status, 200);
+    assert.match((await out('/how', { cookie })).text, /How a job goes through the factory/);
     assert.equal((await out('/sifre', { method: 'POST', body: { password: 'baska bir sifre' }, cookie })).status, 403, 'the password is set on this computer only');
     assert.equal((await out('/telefon', { cookie })).status, 404);
 

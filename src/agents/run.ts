@@ -9,10 +9,15 @@ import { buildAgentEnv } from '../security/env.ts';
 import { diffSnapshots, snapshot } from '../security/read-guard.ts';
 import { agentGitEnv } from '../worktree/worktree.ts';
 import { validate } from './validate.ts';
-import { estimateUsage, extractJson, looksRateLimited } from './parse-util.ts';
-import type { AgentAdapter, AgentCall, AgentResult, Invocation, RawRun } from './types.ts';
+import { estimateUsage, extractJson, looksRateLimited, weighted } from './parse-util.ts';
+import type { AgentAdapter, AgentCall, AgentResult, Invocation, RawRun, Usage } from './types.ts';
 
 const MAX_RAW = 64 * 1024;
+/** How a call begins its error when the project's token limit stopped it; the work waits, nothing has failed. */
+export const PROJECT_LIMIT = 'project token limit';
+
+/** Looks at what a running call has used. */
+export interface Meter { read: (stdout: string) => Usage | undefined; family: string; max?: number; everyMs?: number }
 
 function killTree(pid: number): void {
   if (process.platform === 'win32') {
@@ -26,7 +31,7 @@ function killTree(pid: number): void {
   }
 }
 
-export function execInvocation(inv: Invocation, cwd: string, env: Record<string, string>, timeoutMs: number, brake?: { max: number; toolUse: (line: string) => string | undefined }): Promise<RawRun> {
+export function execInvocation(inv: Invocation, cwd: string, env: Record<string, string>, timeoutMs: number, brake?: { max: number; toolUse: (line: string) => string | undefined }, meter?: Meter): Promise<RawRun> {
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(inv.command, inv.args, {
@@ -58,16 +63,31 @@ export function execInvocation(inv: Invocation, cwd: string, env: Record<string,
       }
     });
     child.stderr.setEncoding('utf8').on('data', (d: string) => { stderr += d; });
+    const spent = (): Usage | undefined => {
+      try {
+        return meter?.read(stdout);
+      } catch {
+        return undefined; // a log that cannot be read stops nothing
+      }
+    };
+    const watch = meter?.max === undefined ? undefined : setInterval(() => {
+      const u = braked || timedOut ? undefined : spent();
+      if (!u || weighted(meter.family, u) <= meter.max!) return;
+      braked = `${PROJECT_LIMIT}: this call had used ${Math.round(weighted(meter.family, u))} tokens and only ${Math.round(meter.max!)} were left, so it was stopped; what it wrote is kept. Raise it: limit --repo <dir> +500k`;
+      stop();
+    }, meter.everyMs ?? 5_000);
     let settled = false;
     let graceTimer: NodeJS.Timeout | undefined;
     const settle = (code: number | null): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearInterval(watch);
       if (graceTimer) clearTimeout(graceTimer);
       let outputFileText: string | undefined;
       if (inv.outputFile && existsSync(inv.outputFile)) outputFileText = readFileSync(inv.outputFile, 'utf8');
-      resolve({ stdout, stderr, exitCode: code, timedOut, braked, durationMs: Date.now() - started, outputFileText });
+      const u = braked || timedOut ? spent() : undefined;
+      resolve({ stdout, stderr, exitCode: code, timedOut, braked, ...(u ? { spent: u } : {}), durationMs: Date.now() - started, outputFileText });
     };
     const stop = (): void => {
       if (child.pid) killTree(child.pid);
@@ -113,7 +133,8 @@ export async function runAgent(adapter: AgentAdapter, call: AgentCall): Promise<
     // A disposable copy is thrown away after the call, so a stray write there harms nothing.
     const before = call.mode === 'read' && !call.disposableCwd ? snapshot(call.cwd) : undefined;
     const brake = call.maxToolCalls !== undefined && adapter.toolUse ? { max: call.maxToolCalls, toolUse: (l: string) => adapter.toolUse!(l) } : undefined;
-    const run = await execInvocation(inv, call.cwd, env, call.timeoutMs, brake);
+    const read = adapter.meter?.(call);
+    const run = await execInvocation(inv, call.cwd, env, call.timeoutMs, brake, read && { read, family: adapter.familyOf(call.model), max: call.maxTokens });
     const result = finish(adapter, call, run);
     if (before) {
       const changes = diffSnapshots(before, snapshot(call.cwd));
@@ -150,9 +171,9 @@ export function finish(adapter: AgentAdapter, call: AgentCall, run: RawRun): Age
     ...(ranOn ? { ranOn } : {}),
   };
   if (run.timedOut) {
-    return { ...base, ok: false, output: undefined, text: '', usage: { estimated: true }, error: `timed out after ${call.timeoutMs} ms` };
+    return { ...base, ok: false, output: undefined, text: '', usage: run.spent ?? { estimated: true }, error: `timed out after ${call.timeoutMs} ms` };
   }
-  if (run.braked) return { ...base, ok: false, rateLimited: false, output: undefined, text: '', usage: estimateUsage(call.prompt, run.stdout), error: run.braked };
+  if (run.braked) return { ...base, ok: false, rateLimited: false, output: undefined, text: '', usage: run.spent ?? estimateUsage(call.prompt, run.stdout), error: run.braked };
   const parsed = adapter.parse(run, call);
   if (parsed.sessionId) Object.assign(base, { sessionId: parsed.sessionId });
   if (parsed.pictures) Object.assign(base, { pictures: parsed.pictures });

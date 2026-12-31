@@ -205,12 +205,12 @@ export function parseTestReport(json: string, kind: ReportKind, repo = ''): Test
     }
     // A suite that fails to start has no failed test of its own; it still counts as a failure.
     const failed = j.numFailedTests + (j.numRuntimeErrorTestSuites ?? 0);
-    return { runner: 'jest', total: j.numTotalTests, executed: j.numPassedTests + failed, failed, failedNames: uniq(names), ranNames: j.testResults.flatMap((s: any) => (s.assertionResults ?? []).filter((a: any) => a.status === 'passed' || a.status === 'failed').map((a: any) => String(a.title))) };
+    return { runner: 'jest', total: j.numTotalTests, executed: j.numPassedTests + failed, failed, failedNames: names, ranNames: j.testResults.flatMap((s: any) => (s.assertionResults ?? []).filter((a: any) => a.status === 'passed' || a.status === 'failed').map((a: any) => String(a.title))) };
   }
   if (j?.reporter !== 'proofmill-node' || !Array.isArray(j.tests)) return undefined;
   const ran = j.tests.filter((x: any) => x.status !== 'skip');
   const fails = ran.filter((x: any) => x.status === 'fail').map((x: any) => String(x.name));
-  return { runner: 'node:test', total: j.tests.length, executed: ran.length, failed: fails.length, failedNames: uniq(fails), ranNames: ran.map((x: any) => String(x.name)) };
+  return { runner: 'node:test', total: j.tests.length, executed: ran.length, failed: fails.length, failedNames: fails, ranNames: ran.map((x: any) => String(x.name)) };
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -296,7 +296,7 @@ export function parseTestOutput(raw: string): TestCounts | undefined {
   goResults.push(...pending);
   if (goResults.length + skipped > 0) {
     const fails = goResults.filter((x) => x.failed).map((x) => x.name);
-    return { runner: 'go', total: goResults.length + skipped, executed: goResults.length, failed: fails.length, failedNames: uniq(fails) };
+    return { runner: 'go', total: goResults.length + skipped, executed: goResults.length, failed: fails.length, failedNames: fails };
   }
   return undefined;
 }

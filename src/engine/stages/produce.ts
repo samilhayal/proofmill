@@ -1,7 +1,8 @@
 // Production rounds: the producer writes, every check runs, a failed round gets only the failure
 // excerpt, in the same session when the CLI can continue one. A round that writes nothing, or the
 // same failure twice in a row, stops the task instead of burning more rounds. A producer that
-// says a locked test is wrong is heard once, by the test writer's family.
+// says a locked test is wrong is heard by the test writer's family, a few times at most: three of the first
+// 17 real tasks were given up because a second wrong test could no longer be disputed.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { PLAY_FILE } from '../../play/play.ts';
 import { assemblePrompt } from '../../context/assemble.ts';
 import { redactSecrets } from '../../security/redact.ts';
 import { loadRegistry, selectSkills, SKILL_CACHE, type SelectedSkill } from '../../skills/registry.ts';
-import { weakerThan } from '../../tests/hidden.ts';
+import { importsOf, weakerThan } from '../../tests/hidden.ts';
 import { createLock, scanForBypass } from '../../tests/lock.ts';
 import { linkNodeModules, withReadWorktree } from '../../worktree/worktree.ts';
 import { lessons, noteFailures } from '../lessons.ts';
@@ -24,6 +25,10 @@ import { askThePlan } from './replan.ts';
 /** Design rules a project keeps for its screens (written in the plan step from research). */
 export const DESIGN_FILE = 'docs/proofmill/tasarim.md';
 const DESIGN_MAX_CHARS = 8_000;
+
+/** Hearings about wrong tests in one task. */
+const MAX_DISPUTES = 3;
+const USED_MAX_CHARS = 24_000;
 
 const said = (text: string) => redactSecrets(text).text.replace(/\s+/g, ' ').trim().slice(0, 400);
 
@@ -50,13 +55,22 @@ export function disputes(text: string, acceptance: string[]): string[] {
   return [...text.matchAll(/^\W*TEST_WRONG:\s*(.+)$/gm)].map((m) => m[1].trim().slice(0, 500)).filter((d) => acceptance.some((f) => d.replace(/\\/g, '/').includes(f)));
 }
 
+/** The project's own files the disputed tests import, as they were before the work: a judge who cannot see them can only guess. */
+function usedFiles(t: TaskRun, claims: string[]): string {
+  const disputed = t.acceptance.filter((a) => claims.some((c) => c.replace(/\\/g, '/').includes(a)));
+  const shown = [...new Set(disputed.flatMap((f) => importsOf(f, t.readTest(f))))]
+    .map((f) => ({ f, r: t.git(t.dir, ['show', `${t.testsCommit}:${f}`], [0, 128]) }))
+    .filter((x) => x.r.status === 0).map((x) => `## ${x.f}\n${x.r.out}`).join('\n\n');
+  return redactSecrets(shown).text.slice(0, USED_MAX_CHARS);
+}
+
 /**
  * Puts the producer's claims to the test writer's family. A corrected test replaces the old one
  * only if it keeps every case, bypasses nothing and still fails on the code before the change.
  */
-async function settleDispute(t: TaskRun, claims: string[]): Promise<{ upheld: boolean; reason: string }> {
+async function settleDispute(t: TaskRun, claims: string[], failures: string[]): Promise<{ upheld: boolean; reason: string }> {
   const tests = t.acceptance.map((f) => `## ${f}\n${t.readTest(f)}`).join('\n\n');
-  const prompt = assemblePrompt({ stepTemplate: P.DISPUTE, context: [P.section('request', t.o.request), P.section('claims', claims.join('\n')), P.section('tests', tests), P.section('repo_map', t.map())].join('\n\n') });
+  const prompt = assemblePrompt({ stepTemplate: P.DISPUTE, context: [P.section('request', t.o.request), P.section('claims', claims.join('\n')), P.section('tests', tests), P.section('project_files', usedFiles(t, claims) || '(the tests import no file that exists yet)'), P.section('failures', failures.join('\n\n').slice(0, 6_000)), P.section('repo_map', t.map())].join('\n\n') });
   const { r } = await t.schemaCall('acceptance_tests', () => t.packetCall(prompt, P.DISPUTE_SCHEMA), 'test-dispute', 'produce');
   if (!r.ok) return { upheld: false, reason: 'the claim could not be judged' };
   const out = r.result.output as { upheld: boolean; reason: string; files: { path: string; content: string }[]; edits?: Edit[] | null };
@@ -113,8 +127,16 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
   let feedback = '';
   let lastFailure = '';
   let lastDiff = '';
-  let disputed = false;
+  let hearings = 0;
+  const heard = new Set<string>();
   let askedPlan = false;
+  const hear = async (claims: string[], failures: string[]) => {
+    hearings++;
+    for (const x of claims) heard.add(x);
+    const d = await settleDispute(t, claims, failures);
+    t.log('test-dispute', d.upheld, `${d.upheld ? 'the test was wrong and is corrected' : 'the test stands'}: ${d.reason}`);
+    return d;
+  };
   // A continued task may already hold unfinished work.
   const begun = !!t.git(t.dir, ['status', '--porcelain', '--untracked-files=all']).out.trim();
   for (let round = 0; round < maxRounds; round++) {
@@ -135,7 +157,7 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
 
     t.git(t.dir, ['add', '-A']);
     const diff = t.git(t.dir, ['diff', '--cached', t.testsCommit]).out;
-    const claims = disputed ? [] : disputes(r.result.text, t.acceptance);
+    const claims = hearings >= MAX_DISPUTES ? [] : disputes(r.result.text, t.acceptance).filter((d) => !heard.has(d));
     if (!diff.trim() && !claims.length) {
       // Not a failed attempt but a worker that did nothing: another round would do the same.
       t.log(step, false, `the worker changed no file; it said: ${said(r.result.text) || '(nothing)'}`);
@@ -146,10 +168,9 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
     if (c.tampered.length) return { stop: t.onTamper(step, c) };
     let verdict = '';
     if (!c.ok && claims.length) {
-      disputed = true;
-      const d = await settleDispute(t, claims);
-      t.log('test-dispute', d.upheld, `${d.upheld ? 'the test was wrong and is corrected' : 'the test stands'}: ${d.reason}`);
+      const d = await hear(claims, c.failures);
       if (d.upheld) {
+        maxRounds = Math.max(maxRounds, round + 2); // the round was spent on a wrong test, not on wrong code
         c = await t.check(t.testsCommit);
         if (c.tampered.length) return { stop: t.onTamper(step, c) };
         lastFailure = '';
@@ -176,9 +197,24 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
     if (repeated || round + 1 === maxRounds) {
       const answer = askedPlan ? undefined : await askThePlan(t, c.failures);
       askedPlan = true;
-      if (answer === 'plan') return { stop: 'beklemede' };
+      if (typeof answer === 'object' && 'wrongTest' in answer) {
+        // The third model blames a locked test: its writer corrects it now, instead of the owner tomorrow.
+        const file = t.acceptance.find((f) => answer.wrongTest.replace(/\\/g, '/').includes(f)) ?? (t.acceptance.length === 1 ? t.acceptance[0] : undefined);
+        const d = file && hearings < MAX_DISPUTES ? await hear([`${file} - ${answer.wrongTest}`], c.failures) : undefined;
+        if (!d?.upheld) {
+          answer.park();
+          return { stop: 'beklemede' };
+        }
+        c = await t.check(t.testsCommit);
+        if (c.tampered.length) return { stop: t.onTamper(step, c) };
+        t.log(step, c.ok, c.ok ? 'with the corrected test every check passes' : `with the corrected test ${c.failures.length} check(s) still fail: ${c.failures[0].split('\n')[0]}`);
+        if (c.ok) {
+          t.head = t.commit('proofmill: produce');
+          return { produced: c };
+        }
+      } else if (answer === 'plan') return { stop: 'beklemede' };
       if (answer) {
-        feedback = c.failures.join('\n\n') + answer.hint;
+        feedback = c.failures.join('\n\n') + ('hint' in answer ? answer.hint : '');
         lastFailure = '';
         lastDiff = '';
         maxRounds = Math.max(maxRounds, round + 2);

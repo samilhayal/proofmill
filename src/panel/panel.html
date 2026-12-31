@@ -9,8 +9,8 @@
 <meta name="apple-mobile-web-app-title" content="Proofmill">
 <meta name="theme-color" content="#090a0a" media="(prefers-color-scheme:dark)">
 <meta name="theme-color" content="#f1f3f2" media="(prefers-color-scheme:light)">
-<link rel="apple-touch-icon" href="/icon.png">
-<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png?v=2">
+<link rel="icon" href="/icon.png?v=2">
 <title>Proofmill</title>
 <style>
 :root{--bg:#090a0a;--up:#141716;--in:#1f2321;--ink:#f1f3f1;--dim:#9aa19d;--line:#262b29;--off:#2a302d;--go:#57e39a;--run:#ffb454;--stop:#ff7a70;--glass:rgba(32,37,35,.72);--edge:rgba(255,255,255,.12);--gpt:#7fd6c2;--claude:#f0a07c;--gemini:#9db7ff}
@@ -56,6 +56,10 @@ ul{list-style:none;padding:0}
 #tell .chips li{color:var(--ink)}#tell .chips .ok{color:var(--go)}
 #tell .models li{min-height:52px}
 #hint{color:var(--dim);font-size:14px;text-align:center}
+#name img{border-radius:12px;flex:none;display:block}#name b{display:block;font-size:19px;line-height:1.2;letter-spacing:-.02em}#name #title{display:block;font-size:14px;font-weight:500;letter-spacing:0;line-height:1.3;color:var(--dim)}
+#b-ayarlar{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--up);color:var(--dim);display:grid;place-items:center;position:relative}
+#b-ayarlar[aria-pressed=true]{color:var(--go)}#b-ayarlar.dot::after{content:"";position:absolute;top:2px;right:2px;width:10px;height:10px;border-radius:50%;background:var(--run)}
+#how{color:inherit;text-decoration:none}#how b,#how small{display:block}
 /*scene*/
 #line text{font:600 12px -apple-system,"SF Pro Text","Segoe UI",system-ui,sans-serif;text-anchor:middle;fill:#98a19c}
 #line .model{font-size:11px;fill:currentColor}
@@ -240,7 +244,7 @@ textarea.field{resize:none;line-height:1.4;field-sizing:content}
 <symbol id="kisi" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c.8-4 3.800-6 7.500-6s6.700 2 7.500 6"/></symbol>
 <symbol id="yildiz" viewBox="0 0 24 24"><path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"/></symbol>
 </defs></svg>
-<header><button id="name" type="button" aria-label="Proje değiştir"><span class="tile" id="tile"></span><span id="title">…</span></button><span class="pill" id="live" role="status">bakılıyor</span></header>
+<header><button id="name" type="button" aria-label="Proje değiştir"><img src="/icon.png?v=2" alt="" width="42" height="42"><span><b>Proofmill</b><span id="title">…</span></span></button><span class="pill" id="live" role="status">bakılıyor</span><button id="b-ayarlar" type="button" aria-label="Ayarlar" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></header>
 <main>
   <section data-tab="durum" id="t-durum" role="tabpanel" aria-labelledby="b-durum">
     <div class="card hero"><div class="count" id="count"></div><p id="doing"></p><svg id="line" viewBox="0 0 360 240" role="group" aria-label="Atölye"></svg><div id="tell" aria-live="polite"></div></div>
@@ -249,8 +253,6 @@ textarea.field{resize:none;line-height:1.4;field-sizing:content}
     <div class="card" id="accBox"><h3>Dolan limit</h3><ul id="acc"></ul></div>
     <div class="card" id="scoreBox"><h3>Puan</h3><ul class="bars" id="scores"></ul></div>
     <div class="card" id="readyBox"><div class="row" id="readyHead"></div><ul class="chips" id="ready"></ul></div>
-    <details class="card" id="phoneBox" hidden><summary>Telefon</summary><p id="phoneAt" role="status" style="margin:6px 0 14px;overflow-wrap:anywhere"></p><form class="bar" id="phoneForm"><input class="field" id="pass" type="password" autocomplete="new-password" aria-label="Telefon şifresi"><button class="btn go">Şifreyi kaydet</button><button class="btn" id="out" type="button">Telefonları çıkar</button></form></details>
-    <details class="card" id="logBox"><summary>Olaylar</summary><ul class="log" id="log" tabindex="0" aria-label="Olaylar"></ul></details>
   </section>
   <section data-tab="projeler" id="t-projeler" role="tabpanel" aria-labelledby="b-projeler" hidden><h2>Projeler</h2><div id="projects"></div></section>
   <section data-tab="kriterler" id="t-kriterler" role="tabpanel" aria-labelledby="b-kriterler" hidden>
@@ -266,6 +268,12 @@ textarea.field{resize:none;line-height:1.4;field-sizing:content}
     <h2>Modeller</h2>
     <p class="sub" id="modelSay" role="status">Hesaplara bakılıyor</p>
     <div class="card"><ul class="models" id="models"></ul></div>
+  </section>
+  <section data-tab="ayarlar" id="t-ayarlar" aria-label="Ayarlar" hidden>
+    <h2>Ayarlar</h2>
+    <a class="card row" id="how" href="/how"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span><span><b>How it works</b><small>Interactive tour, in English</small></span></a>
+    <details class="card" id="phoneBox" hidden><summary>Telefon</summary><p id="phoneAt" role="status" style="margin:6px 0 14px;overflow-wrap:anywhere"></p><form class="bar" id="phoneForm"><input class="field" id="pass" type="password" autocomplete="new-password" aria-label="Telefon şifresi"><button class="btn go">Şifreyi kaydet</button><button class="btn" id="out" type="button">Telefonları çıkar</button></form></details>
+    <details class="card" id="logBox"><summary>Olaylar</summary><ul class="log" id="log" tabindex="0" aria-label="Olaylar"></ul></details>
   </section>
 </main>
 <nav class="tabs" role="tablist" aria-label="Bölümler" id="tabs"></nav>
@@ -298,6 +306,8 @@ function openTab(id) {
   places[tab] = scrollY;
   tab = id;
   for (const [t] of TABS) { $(`t-${t}`).hidden = t !== id; $(`b-${t}`).setAttribute('aria-selected', String(t === id)); $(`b-${t}`).tabIndex = t === id ? 0 : -1; }
+  $('t-ayarlar').hidden = id !== 'ayarlar'; $('b-ayarlar').setAttribute('aria-pressed', String(id === 'ayarlar'));
+  if (id === 'ayarlar') $('b-durum').tabIndex = 0;
   scrollTo(0, places[id] ?? 0);
   if (id === 'projeler') loadProjects().catch(() => {});
 }
@@ -309,6 +319,7 @@ $('tabs').append(...TABS.map(([id, text], i) => {
   return b;
 }));
 $('name').onclick = () => openTab('projeler');
+$('b-ayarlar').onclick = () => openTab($('t-ayarlar').hidden ? 'ayarlar' : 'durum');
 
 // ── Which project ──
 let proj = null, list = [];
@@ -474,11 +485,10 @@ function drawLine(s, done) {
 let last = '', atWork = false, owner = [];
 function show(s) {
   const n = s.parts.length, done = s.parts.filter((p) => p.state === 'bitti').length;
-  document.title = n ? `${done}/${n} · ${s.project}` : s.project;
+  document.title = 'Proofmill';
   document.body.className = s.sleepsUntil ? 'nap' : s.running ? 'on' : '';
   if ($('title').textContent !== s.project) { $('line').replaceChildren(); told = null; } // another project: its own line
   $('title').textContent = s.project;
-  paint($('tile'), s.project);
   $('live').textContent = s.sleepsUntil ? `${clock(s.sleepsUntil)} bekleniyor` : s.running ? 'çalışıyor' : 'boşta';
   drawLine(s, done);
   $('count').replaceChildren(...(n ? [el('strong', '', done, el('i', '', `/${n}`)), el('small', '', s.minutesLeft ? `en az ${long(s.minutesLeft)}` : done === n ? 'bitti' : 'parça bitti')]
@@ -600,6 +610,7 @@ const loadModels = () => { const at = proj; send('/modeller').then((x) => { if (
 function showPhone(x) {
   $('phoneBox').hidden = !x.on && !x.set;
   if (x.on && !x.url && !$('phoneBox').seen) $('phoneBox').open = $('phoneBox').seen = true;
+  $('b-ayarlar').classList.toggle('dot', !!x.on && !x.url);
   const link = (url, text) => { const a = el('a', '', text); a.href = url; a.target = '_blank'; a.rel = 'noreferrer'; a.style.color = 'var(--go)'; return a; };
   $('phoneAt').replaceChildren(...(!x.on ? ['Kapalı. Açmak için sayfayı --phone ile başlat.'] : !x.set ? [`Önce bir şifre belirle: en az ${x.min} karakter, başka yerde kullanmadığın. Telefonda bununla girersin.`]
     : x.error ? [`Adres açılamadı: ${x.error}`] : x.allow ? [link(x.allow, 'Tailscale hesabında bir kez izin ver'), ', adres sonra kendiliğinden açılır.'] : x.url ? [link(x.url, x.url), ` · ${x.phones ? `${x.phones} cihaz girmiş` : 'henüz kimse girmedi'}`] : ['Adres açılıyor']));

@@ -41,7 +41,8 @@ export const ACCEPTANCE = `Write acceptance tests for the request below, from th
 /** Added when the task names rules of the plan. */
 export const RULE_TAGS = `<request> lists numbered rules of the plan (K3) or findings of a review (B12-3fa1). Every one needs at least one visible test (or robot
 flow, if you write flows) that checks it and carries its number in its own name, not only in a group's
-name: "K3: an empty title is refused", "B12-3fa1: a long verdict stays on the picture". One test may carry two numbers only if it checks both.
+name: "K3: an empty title is refused", "B12-3fa1: a long verdict stays on the picture". Write the name as a plain
+string right in test('...'): a name built in a loop, by a helper or from a template is not found. One test may carry two numbers only if it checks both.
 A number on a test that does not check its rule is a wrong test. Rules that cannot be tested here need none.`;
 
 export const REPRO_SCHEMA: JsonSchema = {
@@ -142,12 +143,24 @@ export const testAnswerSchema = (flows: boolean): JsonSchema => ({
 });
 
 export const DISPUTE = `The worker who wrote the code says some acceptance tests are wrong. Judge each claim
-against <request> and the project's real types and rules in <context>, not against the code's author.
+against <request> and the project's real types and rules, not against the code's author. <project_files> are the
+files the tests use, as they were before this work; <failures> is what the checks say now.
 - If the claim is right, correct only the disputed point; keep every other case, every test name and
   check. If the claim is wrong, change nothing for it and say why.
 ${EDITS}
 - "files" stays empty; use it only when a file has to be written anew.
 - "upheld" is true only if at least one claim is right.
+- Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
+
+export const HIDDEN_DISPUTE = `<tests> are acceptance tests the author of the code cannot see. <problem> says what happened. Judge the
+tests against <request> and <project_files> (the project's files before this work).
+- If a case never ran, write it so that the project's runner runs it, under a plain name in test('...').
+- If a case fails, ask whether <request> really demands what it checks. If it does, the code is wrong: "upheld"
+  is false. If it demands something nobody asked for, misuses a type or cannot work, correct only that point.
+- Keep every other case, every name and every check.
+${EDITS}
+- "files" stays empty; use it only when a file has to be written anew.
+- "upheld" is true only if you changed a test.
 - Your whole reply is the JSON object, nothing else. Do not browse, create or run files.`;
 
 export const DISPUTE_SCHEMA: JsonSchema = {

@@ -160,7 +160,7 @@ const TAIL_BYTES = 512 * 1024;
 /** Session files searched for the newest readings (a week of normal use). */
 const SESSION_SCAN = 40;
 
-function tail(file: string): string {
+export function tail(file: string): string {
   const fd = openSync(file, 'r');
   try {
     const size = fstatSync(fd).size;

@@ -43,6 +43,8 @@ export interface AgentCall {
   toolFree?: boolean;
   /** Stop the call once the agent has used more tools than this (it is exploring, not answering). */
   maxToolCalls?: number;
+  /** Stop the call once it has cost more than this (cached tokens count a tenth), where the CLI tells it while it works. */
+  maxTokens?: number;
   /** The agent may search and read the web (research steps only). */
   web?: boolean;
   /** Pictures the agent must look at (absolute paths inside cwd). */
@@ -121,8 +123,10 @@ export interface RawRun {
   exitCode: number | null;
   timedOut: boolean;
   durationMs: number;
-  /** Set when the runner stopped the call because of maxToolCalls. */
+  /** Set when the runner stopped the call because of maxToolCalls or maxTokens. */
   braked?: string;
+  /** What a call that was stopped had used by then, when the CLI tells it while it works. */
+  spent?: Usage;
   outputFileText?: string;
 }
 
@@ -164,6 +168,8 @@ export interface AgentAdapter {
   failureText?(stdout: string): string;
   /** Identity of the tool use one stdout line reports, if any (lines of one use share it). */
   toolUse?(line: string): string | undefined;
+  /** Made before the call starts; reads what the call has used so far (agy says nothing before its end). */
+  meter?(call: AgentCall): (stdout: string) => Usage | undefined;
   build(call: AgentCall, tmpDir: string): Invocation;
   parse(run: RawRun, call: AgentCall): Parsed;
 }
