@@ -20,6 +20,7 @@ import type { Store } from '../store/db.ts';
 import { PolicyError } from '../router/policy.ts';
 import { secondEye, type Dispatcher, type Worker } from './dispatch.ts';
 import { packetWork, type Packet } from './packet.ts';
+import { needsSection } from './needs.ts';
 import { section } from './prompts.ts';
 import { ARGUE, ARGUE_SCHEMA, arguedText, CHOSEN, DESIGN, DESIGN_FIELDS, designText, type Argued, type DesignPart } from './design.ts';
 import type { TrendPack } from '../trend/trend.ts';
@@ -552,7 +553,7 @@ export interface PlanCheck {
 }
 
 const PLAN = `You will implement <plan> tomorrow and may ask nobody anything. You know only what is written
-in <agreement>, <plan>, <decisions>, <design_rules> and <repo_map>. Find every place where you would have to guess.
+in <agreement>, <plan>, <decisions>, <design_rules>, <repo_map> and <agreed_criteria>. Find every place where you would have to guess.
 - Check: goal and scope; each slice is something a user can do, small, and testable by using it; every
   rule, limit, formula and wrong-input case has a stated result; names and data shapes match <repo_map>;
   the order of slices works; what "done" looks like on screen; what is out of scope.
@@ -578,7 +579,7 @@ in <agreement>, <plan>, <decisions>, <design_rules> and <repo_map>. Find every p
 export async function planCheckStep(ctx: StepContext, planText: string, extra: { agreement?: string; design?: string; repoMap?: string; answers?: string; decisions?: string } = {}): Promise<StepResult> {
   const prompt = assemblePrompt({
     stepTemplate: PLAN, compression: 'off',
-    context: [extra.agreement ? section('agreement', extra.agreement) : '', section('plan', planText), extra.answers ? section('answers', extra.answers) : '', extra.decisions ?? '', extra.design ? section('design_rules', extra.design) : '', extra.repoMap ? section('repo_map', extra.repoMap) : ''].filter(Boolean).join('\n\n'),
+    context: [extra.agreement ? section('agreement', extra.agreement) : '', section('plan', planText), extra.answers ? section('answers', extra.answers) : '', extra.decisions ?? '', extra.design ? section('design_rules', extra.design) : '', extra.repoMap ? section('repo_map', extra.repoMap) : '', needsSection(ctx.repo)].filter(Boolean).join('\n\n'),
   });
   const p: Packet = { prompt, schema: PLAN_SCHEMA, timeoutMs: CALL_TIMEOUT_MS.medium };
   // The plan is the chat's; nobody checks their own work.

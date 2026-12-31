@@ -11,6 +11,7 @@ import { runCompact } from '../tools/output.ts';
 import { failureSignature } from './baseline.ts';
 import { excludeFactoryDir } from '../worktree/worktree.ts';
 import type { Store } from '../store/db.ts';
+import { faultIn } from './fault.ts';
 
 export type GateKind = 'test' | 'build' | 'lint' | 'typecheck' | 'play';
 
@@ -58,6 +59,8 @@ export interface GateResult {
   evidenceId?: number;
   /** The full output without times and work folders, to tell an old failure from a new one. */
   signature?: string;
+  /** What on this computer the failure points at (fault.ts); a suspicion until the old code fails the same way. */
+  fault?: string;
   /** The end of the full output, for the engine's own parsing (not sent to a model, not stored). */
   output?: string;
 }
@@ -390,6 +393,8 @@ export function runGate(repo: string, gate: Gate, rec?: { store: Store; taskId: 
   if (r.timedOut) reason = 'timed out';
   else if (r.exitCode !== 0 && !reason) reason = (gate.kind === 'play' && /^✗ (.+)$/m.exec(r.raw)?.[1].slice(0, 300)) || `exit ${r.exitCode}`;
   const result: GateResult = { gate: gate.name, kind: gate.kind, ok, valid, exitCode: r.exitCode, text: r.text, stateId: state, tests, reason, signature: failureSignature(r.raw), output: r.raw.slice(-200_000) };
+  const fault = ok ? undefined : faultIn(r.raw, r.exitCode);
+  if (fault) result.fault = fault;
   if (rec) {
     result.evidenceId = rec.store.addEvidence({
       taskId: rec.taskId,

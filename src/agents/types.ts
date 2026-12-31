@@ -63,6 +63,9 @@ export interface LimitWindow {
 /** The short window (about five hours) and the weekly one. */
 export interface AccountLimits { primary?: LimitWindow; secondary?: LimitWindow }
 
+/** What the CLI itself says worked, beside what it was asked for. */
+export interface RanOn { model: string; effort?: string }
+
 export interface Usage {
   inputTokens?: number;
   outputTokens?: number;
@@ -84,6 +87,10 @@ export interface AgentResult {
   timedOut: boolean;
   rateLimited: boolean;
   limits?: AccountLimits;
+  /** Absent when the CLI does not say. */
+  ranOn?: RanOn;
+  /** The owner does not allow the model that worked: nothing it said is used. */
+  notAllowed?: string;
   /** Pictures the call drew, oldest first. */
   pictures?: string[];
   /** Files a read-mode call changed. Present only when the engine caught a violation. */
@@ -151,6 +158,8 @@ export interface AgentAdapter {
   remaining?(): AccountLimits | undefined;
   /** How full the account was, when the CLI says so in its output (claude). */
   limitsIn?(stdout: string): AccountLimits | undefined;
+  /** The model that worked, when the CLI says so in its output or its own session log. */
+  ranOn?(stdout: string): RanOn | undefined;
   /** The part of stdout that says why a call failed; without it all of stdout is searched for limit messages. */
   failureText?(stdout: string): string;
   /** Identity of the tool use one stdout line reports, if any (lines of one use share it). */

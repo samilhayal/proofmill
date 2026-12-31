@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Proofmill">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<title>Giriş</title>
+<style>
+:root{--bg:#090a0a;--up:#111313;--ink:#f1f3f1;--dim:#949b97;--line:#3a403d;--go:#57e39a}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f6;--up:#fff;--ink:#101312;--dim:#5b635f;--line:#b9c0bc;--go:#0c7a48}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}
+form{display:grid;gap:14px;width:min(100%,340px)}
+label{font-size:28px;font-weight:300;letter-spacing:-.02em}
+input,button{font:inherit;min-height:50px;border-radius:12px;padding:0 16px;width:100%}
+input{background:var(--up);color:inherit;border:1px solid var(--line)}
+button{background:var(--go);color:var(--bg);border:0;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5}
+p{color:var(--dim);min-height:1.5em}
+:focus-visible{outline:2px solid var(--go);outline-offset:3px}
+</style>
+</head>
+<body>
+<form id="f"><label for="p">Şifre</label><input id="p" type="password" autocomplete="current-password" required autofocus><button id="b">Gir</button><p id="s" role="alert"></p></form>
+<script>
+const $ = (id) => document.getElementById(id);
+$('f').onsubmit = async (e) => {
+  e.preventDefault();
+  $('b').disabled = true; $('s').textContent = '';
+  try {
+    const r = await fetch('/giris', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('p').value }) });
+    if (r.ok) { location.replace('/'); return; }
+    $('s').textContent = (await r.json().catch(() => ({}))).error || 'Olmadı, yeniden dene';
+  } catch { $('s').textContent = 'Bağlantı yok'; }
+  $('b').disabled = false; $('p').select();
+};
+</script>
+</body>
+</html>

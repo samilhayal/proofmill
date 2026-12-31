@@ -57,12 +57,16 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
    (biri ilgisiz bir alandan), "bunu kimse kullanmaz, çünkü…" ve cevabı. Sonra `idea --repo D [--research F] --mine F "fikir"`:
    kurulumdaki sesler (tek üyelikte ayrı bakışlı üç oturum) önce kör yazar, sonra kimin yazdığını görmeden itiraz eder. Zayıf fikre zayıf de. `still_disagree`
    maddelerini kullanıcıya şık olarak götür. Yeni yönün cevabı şu olmalı: bunu başka bir uygulamadan ayıran ne?
+   **İhtiyaç listesi.** Fikir netleşince `ihtiyac --repo D "fikir"` (var olan uygulamaya ek işte `--ek`): iki model bu işin neye ihtiyacı olduğunu ve neye göre iyi
+   sayılacağını ayrı ayrı yazar, biri birleştirir, öbürü itiraz eder. Listeyi ve itirazları anlaşmayla aynı mesajda göster; "tamam"dan sonra `--approved`. Kullanıcı değiştirmek
+   isterse panelden ya da `--set F`. Fabrikada yapanı olmayan işi (ses, video, 3B) burada sor. Kriteri sonradan gevşetmeyi sen önerme; iş ve puan bu listeye bakar.
 4. **Teknoloji.** İki üç seçenek: aylık bedel, büyüyünce bedel, risk, neden. "Para harcamam" denmişse ücretliler hiç görünmez.
    Altyapıda kendini kanıtlamış olan, tasarımda ve fikirde yeni olan. Sürüm ve sınırları resmi belgeden doğrula, `plan` araştırması kullan.
 5. **Anlaşma.** `docs/proofmill/anlasma.md`, tek sayfa: ne, kimin için, onu ayıran ne, sonraya kalan özellikler (kalite, tasarım ve güvenlik sonraya kalmaz), teknoloji ve bedel,
-   kullanıcının vereceği kararlar (para, hesap, yayın), denenemeyecek olanlar ve **bitince ne olacağı**: `Teslim: dal` (kendi dalında kalır, var olan projede öneri), `Teslim: birlestir`
-   (kontroller geçince ana dala, sıfırdan yapılan uygulamada öneri) ya da `Teslim: gonder` (ana dala ve GitHub'a, sabaha hazır).
-   Üçünü kullanıcıya şık olarak sor; `gonder` derken ana dala giden her şeyin canlı siteyi kendiliğinden güncelleyebileceğini söyle.
+   kullanıcının vereceği kararlar (para, hesap, yayın), denenemeyecek olanlar ve **bitince ne olacağı**: `Teslim: gonder` (kontroller geçince ana dala ve GitHub'a; sıfırdan yapılan uygulamada öneri),
+   `Teslim: github` (GitHub'da kendi dalında, ana dal değişmez; var olan projede öneri), `Teslim: birlestir` (yalnız bu bilgisayarda ana dala) ya da `Teslim: dal` (yalnız bu bilgisayarda kendi dalında).
+   Kullanıcıya şık olarak sor; `gonder` derken ana dala giden her şeyin canlı siteyi kendiliğinden güncelleyebileceğini söyle.
+   GitHub deposu yoksa gizli depo açılsın mı, aynı mesajda sor. Evetse anlaşma ve plan commit'lerinden sonra `github --repo D --approved`; evet demeden `--approved` yazma.
    Var olan projede bu dosya yoksa yalnız bu satırla oluştur. Seçim kullanıcınındır, satırı kendin değiştirme. Son "tamam" buradadır; sonra dönmezsin.
 
 6. **Tasarım yönü.** Anlaşmayla birlikte, koddan önce: üç gerçek ekran göster, kullanıcı birini seçsin (`detay/tasarim.md`).
@@ -71,7 +75,7 @@ Yeni uygulama ya da belirsiz bir fikir burada başlar. Net ve küçük iş bunu 
 
 Anlaşmadan sonra, ilk satır koddan önce, her yeni projede bir kez. `modeller --repo D` bugünkü tabloyu gösterir (token harcamaz).
 Tabloyu kısaca söyle ve sor: **aynı kalsın** (öneri) mi, **değiştireyim** mi. Değiştirecekse şu soruları şıklı sor, şıkları yalnız tablodaki
-hesap ve modellerden kur, önerin başta olsun:
+hesap ve modellerden kur, önerin başta olsun. İhtiyaç listesinde gerekmeyen işi (resim, yazı, kritik) hiç sorma. Kullanıcı aynı seçimi panelde kendisi de yapabilir:
 
 - **Resimleri kim çizsin?** `gorsel=gpt` (hesabın kendi resim aracı), `gorsel=sohbet` (senin aracın), `gorsel=yok`
 - **Uygulamanın yazılarını kim yazsın?** `metin=sohbet` ya da `metin=claude|gpt|gemini`
@@ -133,10 +137,11 @@ Resim ve yazı bu seçime göre `uret` ile yapılır, elle model çağırma: `ur
    `cakisti` ya da `birlikte-bozuk` kalan parçayı sen çöz; rapordaki `--base … --only …` komutu yalnız kalanları sürdürür.
 5. **Sonuç.** Yalnız raporu oku (`report:` satırı). `tamamlandi`: `deliver --repo D --task N` (ekipte `--team N`). Anlaşmadaki `Teslim:` satırını okur, birleşmiş
    hâli yeniden dener ve birleştirir ya da gönderir; elle birleştirme ve gönderme yapma. Teslim etmediyse nedenini aynen aktar, zorlama.
-   Yüksek riskli iş kullanıcı o iş için açıkça "gönder" demeden gitmez (`--approved` yalnız o zaman). `gonder` seçildiyse anlaşma ve plan commit'lerini parçalara
+   Yüksek riskli iş kullanıcı o iş için açıkça "gönder" demeden GitHub'daki ana dala girmez, kendi dalında bekler (`--approved` yalnız o zaman). `gonder` ya da `github` seçildiyse anlaşma ve plan commit'lerini parçalara
    başlamadan ana dala sen gönder; yoksa teslim "GitHub'da olmayan commit var" diye durur. `gonder`de bütün parçalar
    bitince bir kez çalıştır; gönderdikten sonra GitHub'daki denemelerin sonucuna bak, kırmızıysa söyle. `beklemede`: önce sen çöz;
-   kullanıcıya yalnız zevk, para, kapsam ya da yasal karar kalırsa sor. `dogrulanmadi`: dala güvenme. `basarisiz`: ✗ satırının nedenine
+   kullanıcıya yalnız zevk, para, kapsam ya da yasal karar kalırsa sor. `bilgisayar sorunu` yazıyorsa kod suçlu değildir: sorunu gider ya da kullanıcıya söyle, sonra `devam`. "asked for … but … worked": izinsiz
+   model çalışmış, cevabı atılmıştır; kullanıcıya söyle. `dogrulanmadi`: dala güvenme. `basarisiz`: ✗ satırının nedenine
    bak, belirsizse şartnameyi netleştir. Motorun kendi kusuruysa kullanıcıya söyle.
 6. **Bütün.** `kurallar --repo D`: planın her kuralının geçen bir denemesi var mı. `play --repo D` akışları ve rastgele dokunmaları telefon ve masaüstü boyunda oynar. `look --repo D` görüntüleri
    plan ve kurallarla karşılaştırır; en çok iki düzeltme turu. Oyunda maçı sonuna kadar oynayan bir bot testi iste. Sonra `tam` ve `puan` (`detay/bitis.md`): ✗ varken "bitti" deme, 8 altını iyileştir.
@@ -152,9 +157,11 @@ Veritabanı: cihazda SQLite en basitidir; Docker var sayma; sunucu gerekirse se�
 
 ## Durum ve işler
 
-- "Ne durumda, kim ne yapıyor, ne kadar kaldı": arka planda `panel --repo D --open`. Bu bilgisayarda açılan, yalnız okuyan küçük bir sayfa: parçalar, çalışan modeller,
+- "Ne durumda, kim ne yapıyor, ne kadar kaldı": arka planda `panel --open` (bütün projeler tek sayfada; zaten açıksa yenisini başlatma). Bu bilgisayarda açılan, küçük bir sayfa; kullanıcı orada kriterleri ve hangi işi hangi modelin yaptığını değiştirebilir: parçalar, çalışan modeller,
   hesap doluluğu, puanlar, olaylar. Token harcamaz. `ekip` ya da `gece` başlatırken sormadan bir kez aç, adresini tek satırla söyle; sohbet sürerken o kendi penceresinde yenilenir.
-  Telefondan izlemek isterse `--phone` ekle ve yazdığı telefon adresini tıklanır bağlantı olarak ver: her yerden açılır, telefonda aynı hesapla Tailscale açık ve bilgisayar uyanık olmalı.
+  Yasaklı ya da sınır üstü modeli yalnız kullanıcı, panelde, uyarıyı görerek açar; sen açma, panele istek gönderme.
+  Telefondan izlemek isterse `--phone`: telefona bir şey kurulmaz. Şifreyi kullanıcı bilgisayardaki sayfada, "Telefon" bölümünde kendisi yazar; sen sorma, yazma, sohbete isteme. İlk seferde
+  Tailscale hesabında izin vermesi gerekir (sayfada bağlantısı çıkar). Sonra adresi tıklanır bağlantı olarak ver; bilgisayar uyanık kalmalı. Adres internete açıktır, bunu başta söyle.
 - "proofmill durum" ya da "fabrika durum": `status`. Hangi hesap ne kadar dolu, ne zaman sıfırlanıyor, bugün günlük sınırın ne kadarı gitti, süren iş. `doctor`
   hesapların girişini, modellerini ve komut çalıştırıp dosya yazabildiğini token harcamadan dener.
 - "proofmill işler" ya da "fabrika işler": `tasks --repo D`. "cut off" ya da "stopped by a limit" yarıda kalmıştır.

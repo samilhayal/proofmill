@@ -39,9 +39,9 @@ export const ACCEPTANCE = `Write acceptance tests for the request below, from th
   writes and runs them. Your whole reply is the JSON object, nothing else.`;
 
 /** Added when the task names rules of the plan. */
-export const RULE_TAGS = `<request> lists numbered rules of the plan. Every rule needs at least one visible test (or robot
+export const RULE_TAGS = `<request> lists numbered rules of the plan (K3) or findings of a review (B12-3fa1). Every one needs at least one visible test (or robot
 flow, if you write flows) that checks it and carries its number in its own name, not only in a group's
-name: "K3: an empty title is refused". One test may carry two numbers only if it checks both.
+name: "K3: an empty title is refused", "B12-3fa1: a long verdict stays on the picture". One test may carry two numbers only if it checks both.
 A number on a test that does not check its rule is a wrong test. Rules that cannot be tested here need none.`;
 
 export const REPRO_SCHEMA: JsonSchema = {

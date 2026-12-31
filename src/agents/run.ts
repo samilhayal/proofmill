@@ -136,6 +136,7 @@ export async function runAgent(adapter: AgentAdapter, call: AgentCall): Promise<
 /** Turns a raw process run into a checked result. Exported for tests with fake runs. */
 export function finish(adapter: AgentAdapter, call: AgentCall, run: RawRun): AgentResult {
   const limits = adapter.limitsIn?.(run.stdout);
+  const ranOn = adapter.ranOn?.(run.stdout);
   const base = {
     agentId: adapter.id,
     durationMs: run.durationMs,
@@ -146,6 +147,7 @@ export function finish(adapter: AgentAdapter, call: AgentCall, run: RawRun): Age
     rawStdout: run.stdout.slice(-MAX_RAW),
     rawStderr: run.stderr.slice(-MAX_RAW),
     ...(limits ? { limits } : {}),
+    ...(ranOn ? { ranOn } : {}),
   };
   if (run.timedOut) {
     return { ...base, ok: false, output: undefined, text: '', usage: { estimated: true }, error: `timed out after ${call.timeoutMs} ms` };

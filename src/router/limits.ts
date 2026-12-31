@@ -35,7 +35,8 @@ export function readCeiling(text: string): { model: string; effort?: string } {
 }
 
 /** Why this model may not be used, or undefined. */
-export function refusal(l: ModelLimits, r: Pick<Rung, 'model' | 'effort'>): string | undefined {
+export function refusal(l: ModelLimits, r: Pick<Rung, 'model' | 'effort' | 'allowed'>): string | undefined {
+  if (r.allowed) return undefined;
   const word = (l.ban ?? []).find((w) => r.model.toLowerCase().includes(w.toLowerCase()));
   if (word) return `"${word}" yasak`;
   if (!l.ceiling) return undefined;
@@ -44,6 +45,27 @@ export function refusal(l: ModelLimits, r: Pick<Rung, 'model' | 'effort'>): stri
   // No effort named: the CLI would choose one itself, and nobody knows which.
   const effort = effortOf(r);
   return top.effort && (effort < 0 || effort > EFFORTS.indexOf(top.effort)) ? `üst sınırdan (${l.ceiling}) daha yüksek ya da belirsiz efor` : undefined;
+}
+
+const plain = (model: string) => model.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '').replace(/-\d{8}$/, '');
+
+/** Whether the model that worked is the one that was asked for; "sonnet" stands for whichever sonnet is current. */
+export function sameModel(asked: string, ran: string): boolean {
+  const [a, r] = [plain(asked), plain(ran)];
+  return a === r || (!/\d/.test(a) && r.split('-').includes(a));
+}
+
+/**
+ * Why the model that really worked is not allowed, or undefined. A ban holds for its name whatever was
+ * asked for. The ceiling is judged only by what the CLI said: an effort it does not name is not guessed.
+ */
+export function refusedAfter(l: ModelLimits, asked: Pick<Rung, 'model' | 'effort' | 'allowed'>, ran: { model: string; effort?: string }): string | undefined {
+  const same = sameModel(asked.model, ran.model);
+  // The owner's yes was for that model, not for whatever answers in its place.
+  if (asked.allowed && same) return undefined;
+  if (ran.effort && !isEffort(ran.effort)) ran = { model: ran.model };
+  const effort = ran.effort ?? asked.effort ?? (effortOf(ran) < 0 ? 'low' : undefined);
+  return refusal(same && !ran.effort ? { ban: l.ban } : l, { model: ran.model, ...(effort ? { effort } : {}) });
 }
 
 /** Whether ceiling `a` allows something that `b` does not. No ceiling allows everything. */

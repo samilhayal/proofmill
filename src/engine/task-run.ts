@@ -11,13 +11,14 @@ import { buildRepoMap } from '../context/repomap.ts';
 import { compareOtherGate, compareToBaseline, type Baseline } from '../gates/baseline.ts';
 import { checkNewDependencies } from '../gates/deps.ts';
 import { hygiene } from '../gates/hygiene.ts';
+import { COMPUTER } from '../gates/fault.ts';
 import { runGate, type Gate, type GateResult } from '../gates/gates.ts';
 import { changedFiles, TEST_FILE } from '../review/scans.ts';
 import type { Risk, Store, TaskStatus } from '../store/db.ts';
 import { redactSecrets } from '../security/redact.ts';
 import { createLock, scanForBypass, verifyLock, type TestLock } from '../tests/lock.ts';
 import { failureExcerpt } from '../tools/output.ts';
-import type { Worktree } from '../worktree/worktree.ts';
+import { linkNodeModules, withReadWorktree, type Worktree } from '../worktree/worktree.ts';
 import type { Proven, Stage } from './checkpoint.ts';
 import { NOT_HANDED_BACK } from './desk.ts';
 import { DECISIONS_FILE, PLAN_FILE, type PlanRule } from './rules.ts';
@@ -133,7 +134,7 @@ export class TaskRun {
     let r;
     if (next && this.session && this.dispatcher.canResume?.(this.producer)) {
       r = await this.call(this.producer, { ...base, prompt: next, resumeSession: this.session }, stepKey, 'produce');
-      if (!r.ok && !r.result?.rateLimited && !r.result?.timedOut) {
+      if (!r.ok && !r.result?.rateLimited && !r.result?.timedOut && !r.result?.notAllowed) {
         this.session = undefined;
         r = await this.call(this.producer, base, stepKey, 'produce');
       }
@@ -153,6 +154,8 @@ export class TaskRun {
         this.log(stepKey, false, `nobody can take over: ${(e as Error).message}`);
       }
     }
+    // What it wrote lies in this copy: it is not built on, and nobody goes on from it unasked.
+    if (!r.ok && r.result?.notAllowed) this.ask(`${r.reason}; its work was stopped and stays on the branch unchecked. Start the part again with another model, or allow this one?`);
     if (r.result?.sessionId) this.session = r.result.sessionId;
     if (r.ok) this.noteDecisions(r.result.text);
     return r;
@@ -289,7 +292,7 @@ export class TaskRun {
       r = await this.call(w, { ...again, prompt: `${again.prompt}\n\nYour previous answer could not be read. Reply with only the JSON object the schema describes, nothing else.` }, stepKey, kind);
     }
     if (alone) return { r, w };
-    if (!r.ok && limitReached(r)) {
+    if (!r.ok && (limitReached(r) || r.result?.notAllowed)) {
       // The account's last slot is gone, or the provider's own limit is; the next pick skips it.
       try {
         const next = this.dispatcher.pick(role, { avoidFamily: this.producer.family });
@@ -338,6 +341,32 @@ export class TaskRun {
     return true;
   }
 
+  /** Stops the task without blaming the work: it goes on from its last stage once this computer is well again. */
+  computer(g: Gate, fault: string): TaskError {
+    this.cutBy = `${COMPUTER}: ${g.name}: ${fault}`;
+    return new TaskError(this.cutBy);
+  }
+
+  /**
+   * One check. A failure that looks like this computer's gets a second run, then the same check runs on
+   * the code from before the task: when that fails the same way now and did not at the start, the work
+   * is not what broke, and the task waits instead of paying for fix rounds.
+   */
+  async measure(g: Gate, dir = this.dir): Promise<GateResult> {
+    const rec = { store: this.store, taskId: this.taskId };
+    const first = runGate(dir, g, rec);
+    if (first.ok || !first.fault) return first;
+    const r = runGate(dir, g, rec);
+    const before = this.baseRuns.get(g.name);
+    if (r.ok || !r.fault || !before || before.fault) return r;
+    const old = await withReadWorktree(this.o.repo, this.wt.base, async (wt) => {
+      linkNodeModules(wt);
+      return runGate(wt.dir, g);
+    });
+    if (!old.ok && old.fault === r.fault) throw this.computer(g, r.fault);
+    return r;
+  }
+
   /** Every check on the current tree: lock, bypass scan, dependencies, risk, all gates vs. baseline. */
   async check(since: string, extraRed: string[] = []): Promise<Checked> {
     const res: Checked = { ok: false, failures: [], asks: [], tampered: [], diff: '' };
@@ -363,7 +392,7 @@ export class TaskRun {
       res.asks.push(`risk rose from ${this.startRisk} to ${this.risk} (auth, migration, payment, CI or similar files); this task ran with ${this.startRisk}-risk safeguards`);
     }
     for (const g of this.gates) {
-      const r = runGate(this.dir, g, { store: this.store, taskId: this.taskId });
+      const r = await this.measure(g);
       if (g === this.testGate) {
         res.test = r;
         const v = compareToBaseline(this.baseline, r);

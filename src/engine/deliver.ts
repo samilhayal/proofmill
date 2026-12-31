@@ -1,38 +1,46 @@
 // `proofmill deliver`: puts finished work where the agreement says it goes, without waiting for the
 // owner. The choice is one line in docs/proofmill/anlasma.md, read from the main branch before the
 // work is on it, so the work cannot choose for itself:
-//   Teslim: dal         leave it on its branch (also when the line is missing)
+//   Teslim: dal         leave it on its branch, on this computer
+//   Teslim: github      send its branch to GitHub; the main branch does not change
 //   Teslim: birlestir   join it to the main branch on this computer
-//   Teslim: gonder      join it, then push the main branch
+//   Teslim: gonder      join it, then push the main branch (without a GitHub repository: birlestir)
+// Without a line it is "github" when the project's repository is private, else "dal".
 // No model decides anything here. The joined commit passes every check again before a branch moves,
 // and whatever does not fit is left as it was, with the reason.
 
-import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { baselineOf, compareOtherGate, compareToBaseline } from '../gates/baseline.ts';
 import { loadGates, runGate, type Gate, type GateResult } from '../gates/gates.ts';
 import { TEST_FILE } from '../review/scans.ts';
-import { gitleaksScan, isSecretPath, redactKnown } from '../security/redact.ts';
 import type { Risk, Store } from '../store/db.ts';
 import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree, resolveCommit, scanTrackedSecrets } from '../worktree/worktree.ts';
+import { holdsSecret, isPrivate, NO_ORIGIN, originTrouble, ownGit, sendBranch } from './github.ts';
 import { passedNames, readIf, rulesIn, rulesWithoutTest } from './rules.ts';
 import { makeGit, publishBranch, type Git } from './task-run.ts';
 import { assertAllowedProject } from './task.ts';
 import { TaskError } from './task-types.ts';
 
 export const AGREEMENT_FILE = 'docs/proofmill/anlasma.md';
-export type Delivery = 'dal' | 'birlestir' | 'gonder';
-const WORDS: Record<string, Delivery> = { dal: 'dal', branch: 'dal', birlestir: 'birlestir', 'birleştir': 'birlestir', merge: 'birlestir', gonder: 'gonder', 'gönder': 'gonder', push: 'gonder' };
+export type Delivery = 'dal' | 'github' | 'birlestir' | 'gonder';
+const WORDS: Record<string, Delivery> = { dal: 'dal', branch: 'dal', github: 'github', birlestir: 'birlestir', 'birleştir': 'birlestir', merge: 'birlestir', gonder: 'gonder', 'gönder': 'gonder', push: 'gonder' };
 
-/** The one line of the agreement; no line, or the empty form, means "leave it on its branch". */
-export function deliveryIn(text: string): Delivery {
+/** The one line of the agreement; undefined when there is none, or only the empty form. */
+export function deliveryIn(text: string): Delivery | undefined {
   const lines = [...text.matchAll(/^(?:[-*]\s*)?(?:Teslim|Delivery):[ \t]*(.*?)[ \t]*\r?$/gim)].map((m) => m[1]).filter(Boolean);
-  if (!lines.length) return 'dal';
+  if (!lines.length) return undefined;
   const all = new Set(lines.map((l) => WORDS[l.toLowerCase()]));
   const [one] = all;
-  if (all.size !== 1 || !one) throw new TaskError(`${AGREEMENT_FILE}: "Teslim:" must be one of dal, birlestir, gonder`);
+  if (all.size !== 1 || !one) throw new TaskError(`${AGREEMENT_FILE}: "Teslim:" must be one of dal, github, birlestir, gonder`);
   return one;
+}
+
+/** Where finished work of this project goes, as its main branch says. */
+export function deliveryOf(repo: string, known: () => boolean = () => isPrivate(repo)): Delivery {
+  const git = makeGit(ensureNoPushHooks(repo));
+  const said = deliveryIn(git(repo, ['show', `refs/heads/${mainBranch(git, repo)}:${AGREEMENT_FILE}`], [0, 128]).out);
+  return said ?? (known() ? 'github' : 'dal');
 }
 
 /** Files that often mean a push to the main branch goes live by itself. */
@@ -47,6 +55,10 @@ export interface DeliverOptions {
   id: number;
   /** The owner said yes to pushing this high-risk work. */
   approved?: boolean;
+  /** The commit a night began on. Everything between it and this work was joined and checked by that night. */
+  from?: string;
+  /** Injected for tests: whether origin is private. */
+  known?: () => boolean;
   gates?: Gate[];
   say?: (line: string) => void;
 }
@@ -62,7 +74,7 @@ export interface Delivered {
 }
 
 /** The project's main branch: what the remote calls it, else main, else master. */
-function mainBranch(git: Git, repo: string): string {
+export function mainBranch(git: Git, repo: string): string {
   const has = (b: string) => git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`], [0, 1]).status === 0;
   const remote = git(repo, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], [0, 1, 128]).out.trim().replace('refs/remotes/origin/', '');
   const found = [remote, 'main', 'master'].find((b) => b && has(b));
@@ -70,13 +82,18 @@ function mainBranch(git: Git, repo: string): string {
   return found;
 }
 
-/** The owner's own git: their sign-in and their own pre-push checks, never a question on a terminal. */
-function ownGit(cwd: string, args: string[]): { ok: boolean; err: string } {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 600_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });
-  return { ok: r.status === 0, err: (r.stderr || r.error?.message || '').trim() };
+/** Hands the work over; what may not be joined on GitHub is still sent there on its own branch, so it is not lost. */
+export function deliver(o: DeliverOptions): Delivered {
+  const r = handOver(o);
+  const passed = o.store.verified(o.kind, o.id);
+  if (r.ok || !passed || deliveryOf(o.repo, o.known) !== 'gonder') return r;
+  const branch = `proofmill/${o.kind}-${o.id}`;
+  if (makeGit(ensureNoPushHooks(o.repo))(o.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], [0, 1]).out.trim() !== passed.commit) return r;
+  const why = sendBranch({ repo: o.repo, branch, commit: passed.commit, base: o.from ?? passed.base, approved: o.approved, known: o.known });
+  return { ...r, notes: [...r.notes, why ? `not on GitHub either: ${why}` : `a copy is on GitHub, on the branch ${branch}`] };
 }
 
-export function deliver(o: DeliverOptions): Delivered {
+function handOver(o: DeliverOptions): Delivered {
   assertAllowedProject(o.repo);
   const say = o.say ?? (() => {});
   const { repo } = o;
@@ -88,19 +105,26 @@ export function deliver(o: DeliverOptions): Delivered {
   if (!passed) return stay(`${o.kind} ${o.id} did not pass (or is older than this command); only verified work is delivered`);
   const into = mainBranch(git, repo);
   const agreement = (at: string) => git(repo, ['show', `${at}:${AGREEMENT_FILE}`], [0, 128]).out;
-  const want = deliveryIn(agreement(`refs/heads/${into}`));
+  const said = deliveryOf(repo, o.known);
+  // Without a repository there is nowhere to push; joining it here is as far as it can go.
+  const alone = said === 'gonder' && originTrouble(git, repo) === NO_ORIGIN;
+  const want = alone ? 'birlestir' : said;
   const tip = git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], [0, 1]).out.trim();
   if (tip !== passed.commit) return stay(`${branch} is not at the commit that passed (${passed.commit.slice(0, 8)}); the change after it was never checked`);
-  if (want === 'dal') return { at: 'dal', ok: true, notes: [`the agreement leaves the work on ${branch}`], commit: passed.commit };
+  if (want === 'dal') return { at: 'dal', ok: true, notes: [deliveryIn(agreement(`refs/heads/${into}`)) ? `the agreement leaves the work on ${branch}` : `the work stays on ${branch}, on this computer: ${AGREEMENT_FILE} does not say where it goes, and there is no private GitHub repository`], commit: passed.commit };
+  const from = o.from && git(repo, ['merge-base', '--is-ancestor', o.from, passed.commit], [0, 1, 128]).status === 0 ? o.from : passed.base;
+  if (want === 'github') {
+    say(`${branch} GitHub'a gönderiliyor`);
+    const why = sendBranch({ repo, branch, commit: passed.commit, base: from, approved: o.approved, known: o.known });
+    return why ? stay(why) : { at: 'github', ok: true, notes: [], commit: passed.commit, into: branch };
+  }
   if (want === 'gonder' && passed.risk === 'high' && !o.approved) return stay('high risk (sign-in, payments, deleting data): this is never pushed without the owner; after their yes, run it again with --approved');
 
   const start = resolveCommit(repo, `refs/heads/${into}`);
   let base = start;
   if (want === 'gonder') {
-    // What is read must be what is written to; https and ssh addresses of one place are the same.
-    const urls = (...how: string[]) => git(repo, ['remote', 'get-url', '--all', ...how, 'origin'], [0, 2, 128]).out.trim().split(/\r?\n/).map((u) => u.replace(/^\w+:\/\/([^@/]*@)?|^[^@/\\]+@/, '').replace(':', '/').replace(/\/+/g, '/').replace(/(\.git)?\/?$/, '').toLowerCase());
-    const to = urls('--push');
-    if (to.length !== 1 || to[0] !== urls()[0]) return stay('origin is pushed to another place than it is read from, or to several');
+    const trouble = originTrouble(git, repo);
+    if (trouble) return stay(trouble);
     const f = ownGit(repo, ['fetch', '--quiet', 'origin', `+refs/heads/${into}:refs/remotes/origin/${into}`]);
     if (!f.ok) return stay(`cannot read ${into} from origin: ${f.err.split('\n')[0]}`);
     const there = resolveCommit(repo, `refs/remotes/origin/${into}`);
@@ -108,7 +132,7 @@ export function deliver(o: DeliverOptions): Delivered {
     const own = git(repo, ['rev-list', `${there}..${start}`]).out.trim();
     if (own) return stay(`${into} here has ${own.split('\n').length} commit(s) that are not on origin; push or move them first`);
     // The work may stand on commits that main does not show, such as another branch.
-    const under = git(repo, ['rev-list', passed.base, `^${there}`]).out.trim();
+    const under = git(repo, ['rev-list', from, `^${there}`]).out.trim();
     if (under && !o.approved) return stay(`the work stands on ${under.split('\n').length} commit(s) that are not on origin and would go out with it; after the owner's yes, run it again with --approved`);
     if (deliveryIn(agreement(there)) !== want) return stay(`the agreement on origin does not say "gonder"`);
     base = there;
@@ -133,12 +157,12 @@ export function deliver(o: DeliverOptions): Delivered {
     }
     const joined = git(wt.dir, ['rev-parse', 'HEAD']).out.trim();
     for (const part of [base, passed.commit]) if (git(wt.dir, ['merge-base', '--is-ancestor', part, joined], [0, 1]).status !== 0) return stay('git did not join the two histories (merge settings?)');
-    const notes: string[] = [];
+    const notes: string[] = alone ? [`only on this computer: ${NO_ORIGIN} "${repo}"`] : [];
     if (joined === base) {
       if (joined !== start && !moveMain(git, repo, into, start, joined)) notes.push(`${into} on this computer is behind origin: git pull`);
       return { at: want, ok: true, notes: [`${into} already holds this work`, ...notes], commit: joined, into };
     }
-    if (deliveryIn(agreement(joined)) !== want) return stay('the work itself changes the delivery line of the agreement');
+    if (deliveryIn(agreement(joined)) !== said) return stay('the work itself changes the delivery line of the agreement');
 
     say('birleşmiş hâli deneniyor');
     const after = new Map<string, GateResult>();
@@ -161,11 +185,7 @@ export function deliver(o: DeliverOptions): Delivered {
       if (bare.length) return stay(`rules of the plan without a passing test: ${bare.map((r) => r.id).join(', ')}`);
       const hits = scanTrackedSecrets(wt.dir);
       if (hits.length) return stay(`looks like a secret: ${hits.map((h) => h.file).join(', ')}`);
-      // Pushed history also holds what a later commit took out again.
-      const log = (...args: string[]) => git(wt.dir, ['log', '-m', '--no-color', '--no-ext-diff', '--no-textconv', ...args, `${base}..${joined}`]).out;
-      const added = log('-p', '--format=').split('\n').filter((l) => l.startsWith('+') && !/^\+\+\+ ("?b\/|\/dev\/null)/.test(l)).map((l) => l.slice(1));
-      const text = [log('-s', '--format=%B'), ...added].join('\n');
-      if (log('--name-only', '--format=').split('\n').some((f) => f && isSecretPath(f)) || redactKnown(text).count || gitleaksScan(text).length) return stay('a commit of this work looks like it holds a secret, even if a later one removes it');
+      if (holdsSecret(git, wt.dir, [`${base}..${joined}`])) return stay('a commit of this work looks like it holds a secret, even if a later one removes it');
     }
 
     if (want === 'gonder') {

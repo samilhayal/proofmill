@@ -21,18 +21,24 @@ import { ownDispatcher, secondEye } from './engine/dispatch.ts';
 import { deskDispatcher, handBack } from './engine/desk.ts';
 import { checkpointOf, checkpoints, dropCheckpoint } from './engine/checkpoint.ts';
 import { smallCheck } from './engine/small.ts';
-import { deliver, deliveryIn } from './engine/deliver.ts';
+import { deliver, deliveryOf, mainBranch } from './engine/deliver.ts';
+import { isPrivate, NO_ORIGIN, openRepo, originTrouble, sendBranch, unsent } from './engine/github.ts';
 import { decisionsSection, passedNames, planRules, RULE_ID, rulesIn, rulesWithoutTest } from './engine/rules.ts';
 import { TEST_FILE } from './review/scans.ts';
 import { CHOSEN, CHOSEN_HINT } from './engine/design.ts';
-import { noteLook, readyCheck, readyNow, readyText, type ReadyLine } from './engine/ready.ts';
+import { headOf, noteLook, readyCheck, readyNow, readyText, type ReadyLine } from './engine/ready.ts';
+import { leftoverLine, leftoverParts, leftovers, leftoverStep, leftoverText, OWNER, sortFinding, standing } from './engine/leftover.ts';
 import { readSummary, runNight, type Whole } from './engine/night.ts';
 import { liftsOf, readCard, scoreStep, type ScoreCard } from './engine/score.ts';
 import { adopt } from './engine/adopt.ts';
-import { nightPid, openPanel, privateAddress } from './panel/panel.ts';
-import { linkNodeModules, openTaskWorktree, removeWorktree } from './worktree/worktree.ts';
+import { approve, JOB_NAMES, jobNeeded, NeedsError, needsLines, needsStep, readDraft, readNeeds, saveDraft } from './engine/needs.ts';
+import { nightPid, openPanel } from './panel/panel.ts';
+import { hasPassword, tailscale } from './panel/phone.ts';
+import { note, projects } from './panel/projects.ts';
+import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree, resolveCommit } from './worktree/worktree.ts';
 import { firstNames } from './words.ts';
 import { GENRES, today, trendPack } from './trend/trend.ts';
+import { makeGit } from './engine/task-run.ts';
 import { chainWarnings, readParts, resumeTeam, runTeam, type TeamReport } from './engine/team.ts';
 import { assertAllowedProject, resumeTask, runTask, TaskError, type Mode, type TaskReport } from './engine/task.ts';
 import { Store, type Risk } from './store/db.ts';
@@ -273,7 +279,7 @@ function showTask(report: TaskReport): void {
   for (const st of report.steps) console.log(`  ${st.ok ? '✓' : '✗'} ${st.step}: ${st.note.split('\n')[0]}`);
   for (const a of report.asks) console.log(`  ? ${a}`);
   if (report.replan) console.log('  ↩ plana dönüyor: planı düzelt, plan-check ile denetlet, parçayı yeniden başlat');
-  if (report.paused) console.log(`  … sınır yüzünden durdu (${report.paused}); sürdürmek için: devam --task ${report.taskId}`);
+  if (report.paused) console.log(`  … yarıda durdu (${report.paused}); sürdürmek için: devam --task ${report.taskId}`);
   if (report.status !== 'tamamlandi') process.exitCode = 1;
   console.log(`report: ${report.reportFile}`);
 }
@@ -313,7 +319,7 @@ async function cmdResume(args: string[]): Promise<void> {
       pick = { kind: free[0].kind, id: free[0].id };
     }
     const own = ownDispatcher(store, repo);
-    if (pick.kind === 'ekip') return showTeam(await resumeTeam({ repo, runId: pick.id, dispatcher: own, store }));
+    if (pick.kind === 'ekip') return showTeam(await resumeTeam({ repo, runId: pick.id, dispatcher: own, store, onJoined: keeper(repo).onJoined }));
     const mine = settingsFor(repo);
     const { chat } = mine;
     const had = checkpointOf(store, 'task', pick.id)?.data.options;
@@ -336,7 +342,7 @@ function cmdDeliver(args: string[]): void {
   const store = Store.forProject(repo);
   try {
     const r = deliver({ repo, store, kind: opt.task ? 'task' : 'ekip', id: Number(n), approved, say: (l) => console.log(`… ${l}`) });
-    const where = { dal: 'dalda duruyor', birlestir: `${r.into} dalına birleşti`, gonder: `${r.into} dalına birleşti ve gönderildi` }[r.at];
+    const where = { dal: 'dalda duruyor', github: `${r.into} dalı GitHub'da; ana dal değişmedi`, birlestir: `${r.into} dalına birleşti`, gonder: `${r.into} dalına birleşti ve gönderildi` }[r.at];
     console.log(`${r.ok ? '✓' : '✗ teslim edilmedi;'} ${where}${r.commit ? ` (${r.commit.slice(0, 8)})` : ''}`);
     for (const note of r.notes) console.log(`  ${note}`);
     if (r.ok && r.at !== 'dal' && existsSync(path.join(repo, AGREEMENT)) && !readyNow(repo)?.ok) console.log('  tam ürün kontrolü bu hâliyle geçmedi ya da koşmadı: bütün uygulama için "bitti" deme, önce `tam --repo`');
@@ -344,6 +350,50 @@ function cmdDeliver(args: string[]): void {
   } finally {
     store.close();
   }
+}
+
+/** proofmill github --repo DIR [--name NAME] [--approved]: opens a private repository for a project that has none. */
+function cmdGithub(args: string[]): void {
+  const approved = args.includes('--approved');
+  const opt = flags(args.filter((a) => a !== '--approved'));
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'name']);
+  if (!opt.repo) throw new TaskError('usage: proofmill github --repo <dir> [--name NAME] [--approved]');
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const r = openRepo({ repo, into: mainBranch(makeGit(ensureNoPushHooks(repo)), repo), name: opt.name, approved });
+  r.lines.forEach((l) => console.log(l));
+  if (!r.ok) process.exitCode = 1;
+}
+
+/** Sends the joined branch to GitHub after every part, when the project's work goes there. A failure never stops the work. */
+function keeper(repo: string): { onJoined: (branch: string, commit: string, base: string) => void; from?: string; notes: () => string[]; say: (base: string) => string } {
+  let want: string;
+  try {
+    want = deliveryOf(repo);
+  } catch (e) {
+    if (!(e instanceof TaskError)) throw e;
+    want = e.message; // no main branch, or a line nobody can read: work goes on, nothing is sent
+  }
+  const goes = want === 'github' || want === 'gonder';
+  const trouble = goes ? originTrouble(makeGit(ensureNoPushHooks(repo)), repo) : undefined;
+  let last: string | undefined = trouble;
+  let failed = 0;
+  const k = {
+    from: undefined as string | undefined,
+    notes: () => (last ? [`iş yalnız bu bilgisayarda, GitHub'a gitmedi: ${last}${last === NO_ORIGIN ? ` "${repo}"` : ''}`] : []),
+    say: (base: string) => (!goes ? `iş bu bilgisayarda kalır (Teslim: ${want})` : trouble ? k.notes()[0] : unsent(repo, base) ? `! ${unsent(repo, base)} commit'in GitHub'da yok; onları göndermeden bu işin yedeği de gitmez` : `biten her parça GitHub'a gider${want === 'gonder' ? '; hepsi bitince ana dala birleşir' : ' (kendi dalında; ana dal değişmez)'}`),
+    onJoined(branch: string, commit: string, base: string) {
+      if (!goes || trouble || failed >= 2) return; // a dead network costs minutes each time; the hand-over tries once more
+      try {
+        last = sendBranch({ repo, branch, commit, base: k.from ?? base });
+      } catch (e) {
+        last = (e as Error).message.split('\n')[0];
+      }
+      failed = last ? failed + 1 : 0;
+      console.log(last ? `! ${k.notes()[0]}` : `… ${branch} GitHub'da (${commit.slice(0, 8)})`);
+    },
+  };
+  return k;
 }
 
 /** proofmill kurallar --repo DIR: runs the tests and the robot, then says which rules of the plan a passing one carries. */
@@ -553,10 +603,15 @@ async function cmdTeam(args: string[]): Promise<void> {
         console.log(`  ${p.id.padEnd(16)} ${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}${p.after?.length ? ` · önce: ${p.after.join(', ')}` : ''}`);
       }
       chainWarnings(parts).forEach((l) => console.log(l));
+      console.log(keeper(repo).say(opt.base ?? 'HEAD'));
+      console.log(needsNote(repo));
       console.log(`aynı anda en çok ${parallel} işçi\ndry run: no model called`);
       return;
     }
-    const r = await runTeam({ repo, base: opt.base ?? 'HEAD', parts, only: opt.only?.split(',').map((x) => x.trim()), parallel, dispatcher, store });
+    const keep = keeper(repo);
+    console.log(keep.say(opt.base ?? 'HEAD'));
+    console.log(needsNote(repo));
+    const r = await runTeam({ onJoined: keep.onJoined, repo, base: opt.base ?? 'HEAD', parts, only: opt.only?.split(',').map((x) => x.trim()), parallel, dispatcher, store });
     showTeam(r);
   } finally {
     store.close();
@@ -588,22 +643,30 @@ async function cmdNight(args: string[]): Promise<void> {
       for (const p of parts) console.log(`  ${p.id.padEnd(16)} ${who(`produce_${p.risk ?? 'medium'}`)}`);
       console.log(`  nöbetçi          ${who('watch')}\n  çözemezse        ${who('watch_hard')}`);
       chainWarnings(parts).forEach((l) => console.log(l));
+      console.log(keeper(repo).say(opt.base ?? 'HEAD'));
+      console.log(needsNote(repo));
       console.log('dry run: no model called');
       return;
     }
     const other = nightPid(repo);
     if (other) throw new TaskError(`a night run already works in this project (process ${other}); see it with: panel --repo "${repo}"`);
     await keepTrends();
-    const common = { repo, store, parallel: mine.parallel };
+    const began = Date.now();
+    const keep = keeper(repo);
+    console.log(keep.say(opt.base ?? 'HEAD'));
+    console.log(needsNote(repo));
+    keep.from = resolveCommit(repo, opt.base ?? 'HEAD');
+    const common = { repo, store, parallel: mine.parallel, onJoined: keep.onJoined };
     const r = await runNight({
       repo, store, parts, base: opt.base ?? 'HEAD', dispatcher, hours: opt.hours ? Number(opt.hours) : undefined,
       start: (x) => runTeam({ ...common, ...x, dispatcher: dispatcher() }),
-      goOn: (runId) => resumeTeam({ repo, store, runId, dispatcher: dispatcher() }),
+      goOn: (runId) => resumeTeam({ onJoined: keep.onJoined, repo, store, runId, dispatcher: dispatcher() }),
+      remarks: () => [...keep.notes(), ...(Date.parse(readNeeds(repo)?.approvedAt ?? '') > began ? ['bilgi: kriterler iş sürerken değişti; daha önce biten parçalar eski kriterlere göre yazıldı, puan yenisine göre'] : [])],
       whole: (branch, earlier) => wholeCheck(repo, branch, store, earlier),
       handOver: (runId, risky) => {
-        const want = deliveryIn(readIf(path.join(repo, AGREEMENT)) ?? '');
+        const want = deliveryOf(repo);
         if (risky && want === 'gonder') return { waits: `hesap, ödeme ya da veri silme içeren iş senin onayın olmadan gönderilmez; onaylarsan: deliver --repo "${repo}" --team ${runId} --approved` };
-        return deliver({ repo, store, kind: 'ekip', id: runId, say: (l) => console.log(`… ${l}`) });
+        return deliver({ repo, store, kind: 'ekip', id: runId, from: keep.from, say: (l) => console.log(`… ${l}`) });
       },
       halt: () => process.exit(3),
     });
@@ -640,7 +703,15 @@ async function wholeCheck(repo: string, branch: string, store: Store, earlier?: 
     const aside = path.join(wt.dir, '.proofmill', 'puan-ekran');
     mkdirSync(aside, { recursive: true });
     shots = shots.slice(0, 8).map((f) => { const to = path.join(aside, path.basename(f)); cpSync(f, to); return to; });
-    const r = await readyCheck(wt.dir, { say: (l) => console.log(`… ${l}`), keepIn: repo });
+    // What the reviews left open is sorted on the joined code; what has to be fixed comes back as ready-made parts.
+    const d = ownDispatcher(store, repo);
+    try {
+      (await leftoverStep({ repo: wt.dir, store, dispatcher: d, go: true }, { head: headOf(wt.dir), producerFamily: d.pick('produce_medium').family })).lines.forEach((l) => console.log(`  ${l}`));
+    } catch (e) {
+      if (!(e instanceof PolicyError)) throw e;
+      console.log(`  kalan bulgular ayrılamadı: ${e.message}`);
+    }
+    const r = await readyCheck(wt.dir, { say: (l) => console.log(`… ${l}`), keepIn: repo, store });
     let rated: Pick<Whole, 'card' | 'lifts'> = {};
     if (r.ok && !missing.length) {
       const s = await rate(wt.dir, repo, store, shots, r.lines, earlier);
@@ -650,6 +721,7 @@ async function wholeCheck(repo: string, branch: string, store: Store, earlier?: 
     }
     return {
       ...rated,
+      ...(r.unfixed?.length ? { leftover: leftoverParts(r.unfixed) } : {}),
       ok: r.ok && !missing.length && !!rated.card?.ok,
       missing: [...missing, ...r.lines.filter((l) => l.state === 'eksik' && !(l.id === 'bakis' && missing.length)).map((l) => `${l.label}: ${l.note}`)],
       checked: r.lines.filter((l) => l.state === 'tamam').map((l) => `${l.label}: ${l.note}`),
@@ -657,6 +729,50 @@ async function wholeCheck(repo: string, branch: string, store: Store, earlier?: 
     };
   } finally {
     removeWorktree(wt);
+  }
+}
+
+/**
+ * proofmill kalan --repo DIR [--dry]: sorts what the reviews left open against today's code and writes the
+ * parts that fix it. With the owner's answer: --kapat ID or --duzelt ID, and --neden "...".
+ */
+async function cmdLeftover(args: string[]): Promise<void> {
+  const { opt } = parse(args, STEP_FLAGS);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'kapat', 'duzelt', 'neden', ...STEP_FLAGS]);
+  const id = opt.kapat ?? opt.duzelt;
+  if (!opt.repo || (opt.kapat && opt.duzelt) || !!id !== !!opt.neden || (id && 'dry' in opt)) throw new TaskError('usage: proofmill leftovers --repo <dir> [--dry] | --close ID --why "the owner\'s reason" | --fix ID --why "what the owner wants"');
+  const repo = path.resolve(opt.repo);
+  assertAllowedProject(repo);
+  const store = Store.forProject(repo);
+  try {
+    if (id) {
+      const f = leftovers(store, repo).find((x) => x.tag === id);
+      if (!f) throw new TaskError(`no open finding ${id}`);
+      sortFinding(store, f.id, { move: opt.kapat ? 'leave' : 'fix', why: opt.neden, ...(opt.duzelt ? { how: opt.neden } : {}), sortedAt: headOf(repo), by: OWNER });
+    }
+    const mine = settingsFor(repo);
+    const dispatcher = ownDispatcher(store, repo);
+    const go = !('dry' in opt);
+    const r = id ? { ok: true, planned: [], lines: [] } : await leftoverStep({ repo, store, dispatcher, go }, { head: headOf(repo), producerFamily: mine.writer === 'sohbet' ? mine.chat : dispatcher.pick('produce_medium').family });
+    for (const p of r.planned) console.log(`  ${p.worker}: ~${Math.round(p.expectedInput / 1000)}k giriş (${p.note})`);
+    r.lines.forEach((l) => console.log(`  ${l}`));
+    const all = leftovers(store, repo);
+    leftoverText(all).forEach((l) => console.log(l));
+    if (!all.length) console.log('denetimden kalan bulgu yok');
+    if (!go) { if (r.planned.length) console.log('dry run: no model called'); return; }
+    // Only a test that passes now takes one off the list, so the project's own checks run; no model does.
+    const gates = all.some((f) => f.move === 'fix' && f.red) ? loadGates(repo).filter((g) => g.kind === 'test' || g.kind === 'play') : [];
+    const runs = new Map(gates.map((g) => [g.name, runGate(repo, g)]));
+    const files = spawnSync('git', ['-c', 'core.quotePath=false', 'ls-files'], { cwd: repo, encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter((f) => f && TEST_FILE.test(f));
+    const { unfixed } = standing(all, passedNames(repo, gates, runs, files));
+    if (unfixed.length) {
+      const file = path.join(repo, '.proofmill', 'kalan.json');
+      writeFileSync(file, JSON.stringify(leftoverParts(unfixed), null, 2));
+      console.log(`düzeltmek için: ekip --repo "${repo}" --parts .proofmill/kalan.json`);
+    }
+    if (!r.ok) process.exitCode = 1;
+  } finally {
+    store.close();
   }
 }
 
@@ -701,19 +817,24 @@ function cmdAdopt(args: string[]): void {
   if (!a.ready) process.exitCode = 1;
 }
 
-/** proofmill panel --repo DIR [--port 4777] [--open] [--phone]: a page that shows how far the work is. It only reads. */
+/** proofmill panel --repo DIR [--port 4777] [--open] [--phone]: a page that shows how far the work is, and where the owner changes the criteria and the models. */
 async function cmdPanel(args: string[]): Promise<void> {
   const { opt } = parse(args, ['open', 'phone']);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'port', 'open', 'phone']);
-  if (!opt.repo) throw new TaskError('usage: proofmill panel --repo <dir> [--port 4777] [--open] [--phone]');
   if (opt.port !== undefined && !(/^\d{4,5}$/.test(opt.port) && Number(opt.port) < 65_536)) throw new TaskError('--port must be 1024 to 65535');
-  const repo = path.resolve(opt.repo);
+  const named = opt.repo ?? projects()[0];
+  if (!named) throw new TaskError('no project yet: proofmill panel --repo <dir> [--port 4777] [--open] [--phone]');
+  const repo = path.resolve(named);
   assertAllowedProject(repo);
-  const phone = 'phone' in opt ? privateAddress() : undefined;
-  if ('phone' in opt && !phone) throw new TaskError('--phone needs Tailscale, connected on this computer and signed in with the same account on the phone (tailscale.com/download)');
-  const p = await openPanel(repo, { port: opt.port ? Number(opt.port) : 4777, phone });
-  console.log(`izleme ekranı: ${p.url} (${phone ? 'bu bilgisayar' : 'yalnız bu bilgisayarda'}; kapatmak için Ctrl+C)`);
-  if (p.phoneUrl) console.log(`telefonda: ${p.phoneUrl} (her yerden; yalnız aynı Tailscale ağındaki cihazlar açabilir, bilgisayar uyanık kalmalı)`);
+  const phone = 'phone' in opt ? tailscale() : undefined;
+  if ('phone' in opt && !phone) throw new TaskError('--phone needs Tailscale on this computer, installed and signed in (tailscale.com/download); the phone itself needs nothing');
+  let said = '';
+  const p = await openPanel(repo, { port: opt.port ? Number(opt.port) : 4777, phone, onPhone: (a) => {
+    const line = a.url ? `telefonda: ${a.url} (internete açık, şifrenle girilir; bilgisayar uyanık kalmalı)` : a.allow ? `bir kez izin ver: ${a.allow}` : a.error ? `telefon adresi açılamadı: ${a.error}` : '';
+    if (line && line !== said) console.log(said = line);
+  } });
+  console.log(`izleme ekranı: ${p.url} (bu bilgisayar; kapatmak için Ctrl+C)`);
+  if (phone && !hasPassword()) console.log('telefon için önce bu sayfada, "Telefon" bölümünde bir şifre belirle; adres ondan sonra açılır');
   if ('open' in opt) spawnSync(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [p.url], { windowsHide: true });
 }
 
@@ -844,6 +965,7 @@ async function cmdMake(args: string[]): Promise<void> {
     if (!Array.isArray(items) || items.some((i) => typeof i?.out !== 'string' || typeof i.request !== 'string' || !i.request.trim())) throw new TaskError('--list must be [{"out":"file","request":"..."}]');
   }
   await step(opt.repo, opt, (c) => {
+    if (!jobNeeded(c.repo, opt.kind as 'gorsel' | 'metin')) throw new TaskError(`this project's list says it needs no such work; if that changed, the owner can switch it on in the panel or with: needs --repo <dir>`);
     const own = settingsFor(c.repo).answers.set?.[opt.kind];
     if (opt.kind === 'metin' && (!own || own === 'sohbet')) throw new TaskError('the texts are the chat\'s job here; write them yourself, or choose a model: modeller --repo <dir> --save "metin=claude"');
     if (opt.kind === 'gorsel' && (own === 'sohbet' || own === 'yok')) throw new TaskError(own === 'yok' ? 'drawing is switched off for this project' : 'pictures are the chat\'s job here: use your own tool');
@@ -860,13 +982,62 @@ async function cmdModels(args: string[]): Promise<void> {
   if (!existsSync(repo)) throw new TaskError(`${repo} does not exist`);
   assertAllowedProject(repo);
   await projectModels(repo, { words, save: 'save' in opt });
+  const n = readNeeds(repo);
+  if (n) console.log(`\nBu projede gerekmeyen işler: ${n.jobs.filter((j) => !j.needed).map((j) => JOB_NAMES[j.id]).join(', ') || 'yok'}`);
 }
+
+/**
+ * proofmill ihtiyac --repo DIR ["what is wanted"] [--ek] [--dry]: two models list what this work needs and
+ * what it will be judged by. Without words it shows the list. --set FILE takes a changed list; --approved
+ * makes the draft count, after the owner's yes.
+ */
+async function cmdNeeds(args: string[]): Promise<void> {
+  const { opt, words } = parse(args, [...STEP_FLAGS, 'ek', 'approved']);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'ek', 'set', 'approved', ...STEP_FLAGS]);
+  if (!opt.repo || [!!words, !!opt.set, 'approved' in opt].filter(Boolean).length > 1) throw new TaskError('usage: proofmill needs --repo <dir> [--feature] [--dry] "what is wanted" | --set FILE | --approved');
+  const repo = path.resolve(opt.repo);
+  if (!existsSync(repo)) throw new TaskError(`${repo} does not exist`);
+  assertAllowedProject(repo);
+  if (words) {
+    await step(opt.repo, opt, (c) => needsStep(c, words, { feature: 'ek' in opt, agreement: readIf(path.join(repo, AGREEMENT)), map: 'ek' in opt ? buildRepoMap({ cwd: repo, maxTokens: 2_000 }).text : undefined }));
+    if (!('dry' in opt)) console.log(`\nkullanıcıya göster; "tamam" derse: ihtiyac --repo "${repo}" --approved. Değiştirmek isterse panelden ya da --set ile.`);
+    return;
+  }
+  if (opt.set) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(opt.set, 'utf8'));
+    } catch (e) {
+      throw new TaskError(`--set: ${(e as Error).message}`);
+    }
+    needsLines(saveDraft(repo, raw)).forEach((l) => console.log(l));
+    console.log('\ntaslak; kullanıcı "tamam" deyince --approved');
+    return;
+  }
+  const draft = readDraft(repo);
+  if ('approved' in opt) {
+    if (!draft) throw new TaskError('there is no draft to approve; make one first: needs --repo <dir> "what is wanted"');
+    approve(repo, draft);
+    console.log('liste onaylandı; iş buna göre yapılır ve puanlanır');
+    return;
+  }
+  const n = readNeeds(repo);
+  if (n) needsLines(n).forEach((l) => console.log(l));
+  if (draft) { console.log(`${n ? '\n' : ''}Onay bekleyen taslak`); needsLines(draft).forEach((l) => console.log(l)); }
+  if (!n && !draft) console.log('liste yok; puan herkese aynı 7 başlıktan verilir. Çıkarmak için: ihtiyac --repo <dir> "ne isteniyor"');
+}
+
+/** Said before work starts, while the list can still be made. */
+const needsNote = (repo: string): string => (readNeeds(repo) ? 'kriterler: kullanıcının onayladığı liste' : `! bu iş için onaylı kriter yok${readDraft(repo) ? ' (taslak onay bekliyor)' : ''}; puan herkese aynı 7 başlıktan verilir`);
 
 const [cmd, ...rest] = firstNames(process.argv.slice(2));
 try {
+const named = rest[rest.indexOf('--repo') + 1];
+if (rest.includes('--repo') && named) note(named); // so the page shows it
 switch (cmd) {
   case 'setup': process.exitCode = await cmdSetup(rest); break;
   case 'modeller': await cmdModels(rest); break;
+  case 'ihtiyac': await cmdNeeds(rest); break;
   case 'kontrol': await cmdCheck(rest); break;
   case 'uret': await cmdMake(rest); break;
   case 'ekip': await cmdTeam(rest); break;
@@ -883,10 +1054,12 @@ switch (cmd) {
   case 'devam': await cmdResume(rest); break;
   case 'kurallar': cmdRules(rest); break;
   case 'deliver': cmdDeliver(rest); break;
+  case 'github': cmdGithub(rest); break;
   case 'done': cmdDone(rest); break;
   case 'tam': await cmdReady(rest); break;
   case 'yonler': await cmdDirections(rest); break;
   case 'gece': await cmdNight(rest); break;
+  case 'kalan': await cmdLeftover(rest); break;
   case 'puan': await cmdScore(rest); break;
   case 'devral': cmdAdopt(rest); break;
   case 'panel': await cmdPanel(rest); break;
@@ -895,12 +1068,12 @@ switch (cmd) {
   case 'gates': cmdGates(rest); break;
   case 'tasks': cmdTasks(rest); break;
   default:
-    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | models --repo DIR | make --repo DIR --kind <image|text> | check --repo DIR | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | needs --repo DIR | models --repo DIR | make --repo DIR --kind <image|text> | check --repo DIR | gates --repo DIR | tasks --repo DIR | continue --repo DIR | rules --repo DIR | leftovers --repo DIR | github --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
     process.exitCode = cmd ? 1 : 0;
 }
 } catch (e) {
   // Refusals (blocked project, bad input) are messages for the owner, not stack traces.
-  if (e instanceof TaskError || e instanceof PolicyError || e instanceof SettingsError) {
+  if (e instanceof TaskError || e instanceof PolicyError || e instanceof SettingsError || e instanceof NeedsError) {
     console.log(`refused: ${e.message}`);
     process.exitCode = 2;
   } else throw e;

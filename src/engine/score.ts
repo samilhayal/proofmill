@@ -16,6 +16,7 @@ import { productOf } from '../play/product.ts';
 import { redactSecrets } from '../security/redact.ts';
 import { estimateTokens } from '../skills/compress.ts';
 import { secondEye, type Worker } from './dispatch.ts';
+import { AREAS, CORE, criteriaFor, readNeeds, type Criterion } from './needs.ts';
 import { packetWork, type Packet } from './packet.ts';
 import { section } from './prompts.ts';
 import type { ReadyLine } from './ready.ts';
@@ -23,22 +24,17 @@ import { save, type StepContext, type StepResult } from './steps.ts';
 import { highRiskFiles } from './task-types.ts';
 
 export const GOOD = 8;
-export const AREAS = {
-  tasarim: ['Tasarım', 'look and feel beside today\'s best apps of its kind: layout, type, colour, icons, motion, how little has to be read'],
-  teknoloji: ['Teknoloji', 'do the platform, libraries and services fit this app, are they current, and what do they cost as it grows'],
-  kod: ['Kod', 'can the next change be made safely: structure, names, repetition, error handling, tests that mean something'],
-  performans: ['Performans', 'how fast it opens and answers, work on every frame or render, size of what is loaded, network and database use'],
-  guvenlik: ['Güvenlik', 'who can read or change what, input that is trusted, secrets, personal data, abuse and cost by strangers'],
-  kanca: ['İlk an', 'the hook: does the first half minute show something worth staying for, before any form or explanation'],
-  donus: ['Geri dönme', 'retention: is there an honest reason to open it again tomorrow and next week, and does the app remind of it'],
-} as const;
-export type Area = keyof typeof AREAS;
-const NAMES = Object.keys(AREAS) as Area[];
+export { AREAS };
+/** One of the usual seven, or an id from the list agreed for this work. */
+export type Area = string;
+const NAMES: Area[] = Object.keys(AREAS);
+const usual = (id: Area): (typeof AREAS)[keyof typeof AREAS] | undefined => (Object.hasOwn(AREAS, id) ? AREAS[id as keyof typeof AREAS] : undefined);
+export const nameOf = (l: { area: Area; name?: string }): string => l.name ?? usual(l.area)?.[0] ?? l.area;
 
 export interface AreaScore { area: Area; score: number; evidence: string; lifts: { what: string; where: string; who: 'worker' | 'owner' }[] }
 interface Answer { screens_seen: string[]; scores: (AreaScore & { applies: boolean })[] }
-export interface CardLine extends AreaScore { /** What each one said in the end. */ said: { who: string; score: number }[]; capped?: string }
-export interface ScoreCard { at: string; /** The files that were scored. */ product?: string; judges: string[]; lines: CardLine[]; ok: boolean; /** Areas both called out of place here, or nobody scored. */ left: { area: Area; why: string }[] }
+export interface CardLine extends AreaScore { name?: string; /** The agreed words it was scored by; new words need a new score. */ good?: string; /** What each one said in the end. */ said: { who: string; score: number }[]; capped?: string }
+export interface ScoreCard { at: string; /** The files that were scored. */ product?: string; judges: string[]; lines: CardLine[]; ok: boolean; /** Areas both called out of place here, or nobody scored. */ left: { area: Area; name?: string; why: string }[] }
 
 const S = { type: 'string' } as const;
 const obj = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -111,18 +107,20 @@ const ONE_SIDED = 'yalnız bir model puan verdi';
 const open = (l: ScoreCard['left'][number]) => l.why === NOBODY || l.why === ONE_SIDED;
 
 /** Two final answers into one card: the lower score with its own reasons, and both of them named. */
-export function cardOf(answers: { who: string; scores: Answer['scores'] }[], areas: Area[], measured: ReadyLine[] = [], judges = answers.length, now = new Date()): ScoreCard {
+export function cardOf(answers: { who: string; scores: Answer['scores'] }[], areas: (Area | Criterion)[], measured: ReadyLine[] = [], judges = answers.length, now = new Date()): ScoreCard {
   const lines: CardLine[] = [];
   const left: ScoreCard['left'] = [];
-  for (const area of areas) {
+  for (const x of areas) {
+    const area = typeof x === 'string' ? x : x.id;
+    const about = typeof x === 'string' ? {} : { name: x.name, good: x.good };
     const said = answers.flatMap((a) => a.scores.filter((s) => s.area === area).slice(0, 1).map((s) => ({ who: a.who, s })));
     const fits = said.filter((x) => x.s.applies);
     if (said.length < judges) {
-      left.push({ area, why: said.length ? ONE_SIDED : NOBODY });
+      left.push({ area, ...(typeof x === 'string' ? {} : { name: x.name }), why: said.length ? ONE_SIDED : NOBODY });
       continue;
     }
     if (!fits.length) {
-      left.push({ area, why: said[0].s.evidence });
+      left.push({ area, ...(typeof x === 'string' ? {} : { name: x.name }), why: said[0].s.evidence });
       continue;
     }
     const low = [...fits].sort((a, b) => a.s.score - b.s.score)[0].s;
@@ -131,7 +129,7 @@ export function cardOf(answers: { who: string; scores: Answer['scores'] }[], are
     // What the other one wants done too, once: the weaker score names the first steps.
     const lifts = [...low.lifts, ...fits.filter((x) => x.s !== low && x.s.score < GOOD).flatMap((x) => x.s.lifts)];
     lines.push({
-      area, score: capped ? GOOD - 1 : low.score, evidence: low.evidence, said: fits.map((x) => ({ who: x.who, score: x.s.score })),
+      area, ...about, score: capped ? GOOD - 1 : low.score, evidence: low.evidence, said: fits.map((x) => ({ who: x.who, score: x.s.score })),
       lifts: (capped ? [{ what: `${cap!.label}: ${cap!.note}`, where: 'tam', who: 'worker' as const }, ...lifts] : lifts).slice(0, 4), ...(capped ? { capped } : {}),
     });
   }
@@ -140,11 +138,11 @@ export function cardOf(answers: { who: string; scores: Answer['scores'] }[], are
 }
 
 /** The new card over the old one: areas that were good already keep their score and are not paid for again. */
-export const joinCards = (old: ScoreCard, now: ScoreCard, measured: ReadyLine[] = []): ScoreCard => {
+export const joinCards = (old: ScoreCard, now: ScoreCard, measured: ReadyLine[] = [], order = NAMES): ScoreCard => {
   const fresh = new Set([...now.lines.map((l) => l.area), ...now.left.map((l) => l.area)]);
   // A kept score still bows to what is measured as missing today.
   const kept = old.lines.filter((l) => !fresh.has(l.area)).map((l) => { const c = capFor(l.area, measured); return c && l.score >= GOOD ? { ...l, score: GOOD - 1, capped: c.label, lifts: [{ what: `${c.label}: ${c.note}`, where: 'tam', who: 'worker' as const }] } : l; });
-  const lines = [...kept, ...now.lines].sort((a, b) => NAMES.indexOf(a.area) - NAMES.indexOf(b.area));
+  const lines = [...kept, ...now.lines].sort((a, b) => order.indexOf(a.area) - order.indexOf(b.area));
   return { ...now, judges: [...new Set([...now.judges, ...old.judges])], lines, left: [...old.left.filter((l) => !fresh.has(l.area)), ...now.left], ok: now.ok && lines.every((l) => l.score >= GOOD) };
 };
 
@@ -158,13 +156,13 @@ export function readCard(repo: string): ScoreCard | undefined {
 }
 
 export const cardLines = (c: ScoreCard): string[] => [
-  ...c.lines.map((l) => `${l.score >= GOOD ? '✓' : '✗'} ${AREAS[l.area][0]}: ${l.score}/10${l.said.length > 1 && l.said[0].score !== l.said[1].score ? ` (${l.said.map((s) => `${s.who}: ${s.score}`).join(', ')}; düşük olan geçer)` : ''}${l.capped ? ` (ölçülen eksik: ${l.capped})` : ''}${l.area === 'donus' ? ' · tahmin, gerçek kullanıcı gelmeden ölçülemez' : ''}`),
-  ...c.left.map((l) => `· ${AREAS[l.area][0]}: puan yok, ${l.why}`),
+  ...c.lines.map((l) => `${l.score >= GOOD ? '✓' : '✗'} ${nameOf(l)}: ${l.score}/10${l.said.length > 1 && l.said[0].score !== l.said[1].score ? ` (${l.said.map((s) => `${s.who}: ${s.score}`).join(', ')}; düşük olan geçer)` : ''}${l.capped ? ` (ölçülen eksik: ${l.capped})` : ''}${l.area === 'donus' ? ' · tahmin, gerçek kullanıcı gelmeden ölçülemez' : ''}`),
+  ...c.left.map((l) => `· ${nameOf(l)}: puan yok, ${l.why}`),
 ];
 /** What has to be done to reach 8, for the worker and for the owner. */
 export const liftsOf = (c: ScoreCard): { worker: string[]; owner: string[] } => {
   const low = c.lines.filter((l) => l.score < GOOD);
-  const of = (who: 'worker' | 'owner') => low.flatMap((l) => l.lifts.filter((x) => x.who === who).map((x) => `${AREAS[l.area][0]} ${l.score}/10: ${x.what} (${x.where})`));
+  const of = (who: 'worker' | 'owner') => low.flatMap((l) => l.lifts.filter((x) => x.who === who).map((x) => `${nameOf(l)} ${l.score}/10: ${x.what} (${x.where})`));
   return { worker: of('worker'), owner: of('owner') };
 };
 
@@ -183,15 +181,21 @@ export interface ScoreInput {
 
 export async function scoreStep(ctx: StepContext, o: ScoreInput): Promise<StepResult & { card?: ScoreCard }> {
   const product = productOf(ctx.repo);
-  const low = (c: ScoreCard) => NAMES.filter((a) => !c.lines.some((l) => l.area === a && l.score >= GOOD) && !c.left.some((l) => l.area === a && !open(l)));
+  const list = criteriaFor(o.keepIn ?? ctx.repo);
+  const agreed = !!readNeeds(o.keepIn ?? ctx.repo);
+  const ids = list.map((c) => c.id);
+  // What left the list is forgotten, and new words for an old name are a new question.
+  if (o.earlier) o = { ...o, earlier: { ...o.earlier, lines: o.earlier.lines.filter((l) => list.some((c) => c.id === l.area && (agreed ? l.good === c.good : !l.good || l.good === c.good))), left: o.earlier.left.filter((l) => !agreed && ids.includes(l.area)) } };
+  const low = (c: ScoreCard) => ids.filter((a) => !c.lines.some((l) => l.area === a && l.score >= GOOD) && !c.left.some((l) => l.area === a && !open(l)));
   // A good card is good for the files it saw; an old one is not worked on from.
   if (o.earlier && (o.earlier.judges.length < 2 || (!low(o.earlier).length && (!product || o.earlier.product !== product)) || Date.now() - Date.parse(o.earlier.at) > OLD_CARD_MS)) o = { ...o, earlier: undefined };
   // New code can break what was safe before: those two are looked at again after every change.
   const moved = !!o.earlier && (!product || o.earlier.product !== product);
-  const areas = o.earlier ? NAMES.filter((a) => low(o.earlier!).includes(a) || (moved && (a === 'kod' || a === 'guvenlik'))) : NAMES;
+  const areas = o.earlier ? ids.filter((a) => low(o.earlier!).includes(a) || (moved && (a === 'kod' || a === 'guvenlik'))) : ids;
+  const asked = list.filter((c) => areas.includes(c.id));
   const res: StepResult = { ok: true, planned: [], files: [], lines: [] };
   if (!areas.length) {
-    const card = joinCards(o.earlier!, { ...o.earlier!, lines: [], left: [], ok: true }, o.measured);
+    const card = joinCards(o.earlier!, { ...o.earlier!, lines: [], left: [], ok: true }, o.measured, ids);
     return { ...res, ok: card.ok, card, lines: ['aynı sürüm zaten puanlandı; yeniden sorulmadı', ...cardLines(card)] };
   }
   const images = o.images.slice(0, 8).map((file) => ({ file, name: path.basename(file) }));
@@ -210,7 +214,7 @@ export async function scoreStep(ctx: StepContext, o: ScoreInput): Promise<StepRe
     tag('map', buildRepoMap({ cwd: ctx.repo, maxTokens: 3_000 }).text), tag('code', `${code.shown} of ${code.of} source files, the risky and the big ones first:\n\n${code.text}`),
     ...(o.earlier ? [section('last_time', `These areas were scored before and worked on since. Check whether each point is really solved now:\n${o.earlier.lines.filter((l) => l.score < GOOD).map((l) => `${l.area} ${l.score}: ${l.lifts.map((x) => x.what).join(' | ')}`).join('\n')}`)] : []),
   ].join('\n\n');
-  const fill = (t: string) => t.replace('{AREAS}', areas.map((a) => `  ${a}: ${AREAS[a][1]}`).join('\n')).replace('{PICTURES}', images.length ? `The pictures in this folder (${images.map((i) => i.name).join(', ')}) are its real screens. Open every one;\nscreens_seen lists the ones you opened.` : 'There are no pictures: score what the code shows, and give no design score above 7. screens_seen stays empty.');
+  const fill = (t: string) => t.replace('{AREAS}', `${asked.map((c) => `  ${c.id}: ${agreed && !(CORE as readonly string[]).includes(c.id) ? `${c.name}. A pass means: ${c.good}` : usual(c.id)![1]}`).join('\n')}${agreed ? '\nThis list was agreed with the owner before the work began: applies is always true, and an 8 means that\nwhat is written there is really so.' : ''}`).replace('{PICTURES}', images.length ? `The pictures in this folder (${images.map((i) => i.name).join(', ')}) are its real screens. Open every one;\nscreens_seen lists the ones you opened.` : 'There are no pictures: score what the code shows, and give no design score above 7. screens_seen stays empty.');
   const packet = (template: string, extra = ''): Packet => ({ prompt: assemblePrompt({ stepTemplate: fill(template), compression: 'off', context: [extra, material].filter(Boolean).join('\n\n') }), schema: schemaFor(areas), timeoutMs: CALL_TIMEOUT_MS.medium, ...(images.length ? { images } : {}) });
   const blind = packet(SCORE);
   const cost = (w: Worker) => ({ role: w.role, worker: `${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}`, expectedInput: estimateTokens(blind.prompt) + overheadTokens(w.agentId) + images.length * 1_500 });
@@ -218,29 +222,31 @@ export async function scoreStep(ctx: StepContext, o: ScoreInput): Promise<StepRe
   if (!ctx.go) return res;
 
   const runId = ctx.store.createRun({ mode: 'puan', title: 'scores', budgetCalls: judges.length * 2 });
+  const eyes = new Set(asked.filter((c) => c.screens).map((c) => c.id));
   const ask = async (w: Worker, p: Packet, stepKey: string) => {
     const r = await packetWork(ctx.dispatcher, w, p, { runId, stepKey, kind: 'verify' });
     if (!r.ok) { res.lines.push(`✗ ${w.agentId}: ${r.reason}`); return undefined; }
     const a = r.result.output as Answer;
     const unseen = images.filter((i) => !a.screens_seen.some((x) => x.includes(i.name)));
     // Nobody scores a design they did not look at.
-    if (unseen.length) { res.lines.push(`${w.agentId} · ${w.model} ${unseen.length} ekrana bakmadı; tasarım ve ilk an puanı sayılmadı`); a.scores = a.scores.filter((s) => s.area !== 'tasarim' && s.area !== 'kanca'); }
-    if (!images.length) for (const s of a.scores) if (s.area === 'tasarim') s.score = Math.min(s.score, GOOD - 1);
+    if (unseen.length) { res.lines.push(`${w.agentId} · ${w.model} ${unseen.length} ekrana bakmadı; ekranla ölçülen puanları sayılmadı`); a.scores = a.scores.filter((s) => !eyes.has(s.area)); }
+    if (agreed) for (const s of a.scores) s.applies = true;
+    if (!images.length) for (const s of a.scores) if (s.area === 'tasarim' || (agreed && eyes.has(s.area))) s.score = Math.min(s.score, GOOD - 1);
     return { w, who: `${w.agentId} · ${w.model}`, scores: a.scores };
   };
   const apart = (await Promise.all(judges.map((w, i) => ask(w, blind, `puan-${i + 1}`)))).filter((x) => !!x);
   if (!apart.length) return { ...res, ok: false };
   const text = (a: Answer['scores']) => a.map((s) => `${s.area}: ${s.applies ? s.score : 'does not apply'}. ${s.evidence}\n${s.lifts.map((l) => `  - ${l.what} (${l.where})`).join('\n')}`).join('\n');
   const settled = apart.length < 2 ? apart : await Promise.all(apart.map(async (a, i) => (await ask(a.w, packet(SETTLE, [tag('your_scores', text(a.scores)), tag('other_scores', text(apart[1 - i].scores))].join('\n\n')), `puan-tartisma-${i + 1}`)) ?? a));
-  let card = cardOf(settled, areas, o.measured, judges.length);
-  if (o.earlier) card = joinCards(o.earlier, card, o.measured);
+  let card = cardOf(settled, agreed ? asked : areas, o.measured, judges.length);
+  if (o.earlier) card = joinCards(o.earlier, card, o.measured, ids);
   card.product = product;
   if (card.judges.length < 2) { card.ok = false; res.lines.push('tek model puanladı; geçer sayılması için iki model gerekir'); }
   const home = o.keepIn ?? ctx.repo;
   mkdirSync(path.join(home, '.proofmill'), { recursive: true });
   writeFileSync(path.join(home, SCORE_FILE), JSON.stringify(card, null, 2));
   const lifts = liftsOf(card);
-  const page = `# Puan: ${card.ok ? `her başlık ${GOOD} ve üstü` : `${GOOD} altı var`}\n\n${card.judges.join(' ve ')} ayrı puanladı, sonra bir kez tartıştı. Düşük olan puan geçer. Puan görüştür; çalıştığını denemeler gösterir.\n\n${cardLines(card).map((l) => `- ${l}`).join('\n')}\n\n${card.lines.map((l) => `## ${AREAS[l.area][0]}: ${l.score}/10\n\n${l.evidence}\n${l.lifts.length ? `\n${GOOD} için:\n${l.lifts.map((x) => `- ${x.who === 'owner' ? '[kullanıcı] ' : ''}${x.what} (${x.where})`).join('\n')}\n` : ''}`).join('\n')}`;
+  const page = `# Puan: ${card.ok ? `her başlık ${GOOD} ve üstü` : `${GOOD} altı var`}\n\n${card.judges.join(' ve ')} ayrı puanladı, sonra bir kez tartıştı. Düşük olan puan geçer. Puan görüştür; çalıştığını denemeler gösterir.\n\n${cardLines(card).map((l) => `- ${l}`).join('\n')}\n\n${card.lines.map((l) => `## ${nameOf(l)}: ${l.score}/10\n\n${l.evidence}\n${l.lifts.length ? `\n${GOOD} için:\n${l.lifts.map((x) => `- ${x.who === 'owner' ? '[kullanıcı] ' : ''}${x.what} (${x.where})`).join('\n')}\n` : ''}`).join('\n')}`;
   res.files.push(save(ctx.repo, 'puan.md', page));
   res.lines.push(...cardLines(card), ...lifts.worker.map((l) => `yapılacak · ${l}`), ...lifts.owner.map((l) => `KULLANICI · ${l}`));
   return { ...res, ok: card.ok, card };

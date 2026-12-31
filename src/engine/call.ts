@@ -3,7 +3,7 @@
 
 import { checkDailyCap, checkSpend, type DailyCap } from '../router/budget.ts';
 import { runAgent } from '../agents/run.ts';
-import type { AgentAdapter, AgentCall, AgentResult } from '../agents/types.ts';
+import type { AgentAdapter, AgentCall, AgentResult, RanOn } from '../agents/types.ts';
 import type { SpendKind, Store } from '../store/db.ts';
 import { openLedger, type Ledger } from '../store/ledger.ts';
 
@@ -17,6 +17,8 @@ export interface CallContext {
   cap?: DailyCap;
   /** Shared usage ledger; defaults to the machine-wide one. */
   ledger?: Ledger;
+  /** Why the owner does not allow the model that worked, or undefined. */
+  refused?: (ran: RanOn) => string | undefined;
   /** Injected for tests; defaults to the real runner. */
   run?: typeof runAgent;
 }
@@ -59,6 +61,9 @@ export async function gatedCall(ctx: CallContext, adapter: AgentAdapter, call: A
     ledger.complete(ledgerId, { ok: false, rateLimited: false });
     throw e;
   }
+  const no = result.ranOn && ctx.refused?.(result.ranOn);
+  // The answer is dropped, the tokens still count: they are spent.
+  if (no) result = { ...result, ok: false, rateLimited: false, output: undefined, text: '', notAllowed: no, error: `asked for ${call.model}, but ${result.ranOn!.model}${result.ranOn!.effort ? ` ${result.ranOn!.effort}` : ''} worked: ${no}` };
   if (result.limits) ledger.noteLimits(adapter.id, result.limits);
   ledger.complete(ledgerId, {
     ok: result.ok,
@@ -77,6 +82,7 @@ export async function gatedCall(ctx: CallContext, adapter: AgentAdapter, call: A
     timedOut: result.timedOut,
     rateLimited: result.rateLimited,
     error: result.error,
+    ranModel: result.ranOn?.model,
   });
   return { status: 'ran', result, warn };
 }

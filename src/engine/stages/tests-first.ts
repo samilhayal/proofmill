@@ -14,6 +14,7 @@ import { loadHidden, saveHidden } from '../../tests/hidden.ts';
 import { testRel, writeConfined } from '../../worktree/confined.ts';
 import { linkNodeModules, withReadWorktree } from '../../worktree/worktree.ts';
 import { applyEdits, type Edit } from '../../tests/edits.ts';
+import { noteRed } from '../leftover.ts';
 import * as P from '../prompts.ts';
 import { weakerThan } from '../../tests/hidden.ts';
 import { secondEye, type Worker } from '../dispatch.ts';
@@ -232,7 +233,7 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
       }
     } else {
       // Red means the new tests themselves fail: a failure that was already there proves nothing.
-      const red = runGate(dir, t.testGate, { store, taskId });
+      const red = await t.measure(t.testGate);
       const v = compareToBaseline(t.baseline, red);
       if (!red.valid || !v.newFailures.length) {
         t.ask('the acceptance tests do not newly fail on the current code, so they cannot show the change works; check them');
@@ -240,6 +241,8 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
         return 'beklemede';
       }
       t.minExecuted = red.tests?.executed ?? 0;
+      const green = noteRed(store, t.rules.filter((r) => !r.untestable).map((r) => r.id), v.newFailures);
+      if (green.length) t.signals.push(`no new test for ${green.join(', ')} fails on the code from before this change: the test may check nothing, or the defect is already gone`);
       t.log('acceptance', true, `${t.acceptance.length} visible (newly failing: ${v.newFailures.length}), ${Object.keys(hiddenFiles).length} hidden stored outside the repo`);
     }
   }
@@ -255,7 +258,7 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
       return 'beklemede';
     }
     const rel = writeConfined(dir, out.test.path, out.test.content);
-    const red = runGate(dir, t.testGate, { store, taskId });
+    const red = await t.measure(t.testGate);
     const v = compareToBaseline(t.baseline, red);
     if (!red.valid || !v.newFailures.length) {
       t.ask('the reproduction test does not newly fail on the current code; the bug is not reproduced');

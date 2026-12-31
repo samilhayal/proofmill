@@ -4,7 +4,7 @@ import './own-settings.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { get as httpGet } from 'node:http';
+import { get as httpGet, request as httpRequest } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,11 +12,16 @@ import { adopt } from '../src/engine/adopt.ts';
 import { CHOSEN } from '../src/engine/design.ts';
 import type { Dispatcher, Worker, WorkerCall } from '../src/engine/dispatch.ts';
 import { runNight, type NightOptions, type Whole } from '../src/engine/night.ts';
+import { leftovers, noteRed, sortFinding } from '../src/engine/leftover.ts';
+import { addFinding } from '../src/review/findings.ts';
 import { noteLook, readyCheck, readyNow, waivers } from '../src/engine/ready.ts';
 import { cardOf, joinCards, liftsOf, readCard, scoreStep, type AreaScore, type ScoreCard } from '../src/engine/score.ts';
 import { researchStep } from '../src/engine/steps.ts';
 import type { Part, PartResult, TeamReport } from '../src/engine/team.ts';
-import { openPanel, panelState, privateAddress } from '../src/panel/panel.ts';
+import { openPanel, panelState } from '../src/panel/panel.ts';
+import { idOf, note, projects } from '../src/panel/projects.ts';
+import { login, readFunnel } from '../src/panel/phone.ts';
+import { settingsPath } from '../src/setup/settings.ts';
 import type { PlayResult } from '../src/play/play.ts';
 import { productOf } from '../src/play/product.ts';
 import { Store } from '../src/store/db.ts';
@@ -184,6 +189,33 @@ test('finished product: a state that is only named, half work and an excuse for 
   } finally { gone(dir); }
 });
 
+test('finished product: what a review left open holds it back until a passing test carries its number', async () => {
+  const dir = site();
+  const store = new Store(':memory:');
+  try {
+    const taskId = store.createTask({ runId: store.createRun({ mode: 'feature', title: 't', budgetCalls: 9 }), title: 't', risk: 'medium', budgetCalls: 5, verifyReserve: 1 });
+    store.db.prepare("UPDATE tasks SET status = 'tamamlandi' WHERE id = ?").run(taskId);
+    const add = (claim: string) => addFinding(store, { taskId, severity: 'medium', file: 'index.html', claim, reviewer: 'r', family: 'claude' });
+    add('taşıyor');
+    const line = async () => { const r = await readyCheck(dir, { play: async () => good, store }); return { r, kalan: r.lines.find((l) => l.id === 'kalan')! }; };
+    assert.match((await line()).kalan.note, /bakılmadı/);
+    const [f] = leftovers(store);
+    sortFinding(store, f.id, { move: 'fix', why: 'w', by: 'x' });
+    const open = await line();
+    assert.deepEqual([open.kalan.state, open.r.unfixed?.length], ['eksik', 1]);
+    put(dir, { 'test/b.test.js': `import { test } from 'node:test';\ntest('${f.tag}: yazı taşmaz', () => {});\n` });
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'b');
+    assert.equal((await line()).kalan.state, 'eksik', 'a test that was never seen failing closes nothing');
+    noteRed(store, [f.tag], [`${f.tag}: yazı taşmaz`]);
+    assert.equal((await line()).kalan.state, 'tamam');
+    sortFinding(store, add('renk'), { move: 'owner', why: 'mavi mi yeşil mi?', by: 'x' });
+    const asked = await line();
+    assert.equal(asked.kalan.state, 'tamam', 'a small question does not hold up the work');
+    assert.match(asked.r.lines.find((l) => l.state === 'senin' && l.id === 'kalan-karar')!.note, /mavi mi/);
+  } finally { store.close(); gone(dir); }
+});
+
 // ── Scores ──
 const AREAS7 = ['tasarim', 'teknoloji', 'kod', 'performans', 'guvenlik', 'kanca', 'donus'] as const;
 const score = (area: AreaScore['area'], n: number, applies = true) => ({ area, applies, score: n, evidence: `${area} kanıt`, lifts: n < 8 ? [{ what: `${area} için ${n}`, where: 'ekran', who: 'worker' as const }] : [] });
@@ -334,18 +366,76 @@ test('night: a working app under 8 is made better; a score that will not move is
   assert.match(same.text, /İlk an: 6\/10/);
 });
 
+test('night: ready parts for open findings run without waking a model; what stays open is asked', async () => {
+  const left = 'Denetimden kalan bulgular: 1 bulgu düzeltilmedi: B1-abcd';
+  const leftover: Part[] = [{ id: 'kalan-1', request: 'düzelt', mode: 'feature', risk: 'medium', rules: ['B1-abcd'] }];
+  const started: string[] = [];
+  const start: NightOptions['start'] = async (x) => { started.push(x.parts.map((p) => p.id).join()); return team(x.parts.map((p) => done(p.id))); };
+  let n = 0;
+  const fixed = await night({ start, whole: async () => (n++ ? whole() : whole({ ok: false, missing: [left], leftover })) });
+  assert.deepEqual([fixed.r.ok, fixed.asked.length], [true, 0]);
+  assert.deepEqual(started, ['a,b', 'duzelt1-kalan-1']);
+  const stays = await night({ start, whole: async () => whole({ ok: false, missing: [left], leftover }) });
+  assert.equal(stays.r.ok, false);
+  assert.match(stays.text, /son bulguları açık/);
+});
+
+test('night: a sick computer is waited for, and the owner reads what it was', async () => {
+  let clock = Date.parse('2026-12-31T01:00:00Z');
+  const sick = { ...stuck('b'), state: 'bilgisayar', note: 'bilgisayar sorunu: test: disk dolu' } as PartResult;
+  const { r, asked, text } = await night({ start: async () => team([done('a'), sick], { paused: true, stuck: [] }), now: () => clock, sleep: async (ms) => { clock += ms; } });
+  assert.deepEqual([r.ok, asked.length], [true, 0]);
+  assert.match(text, /disk dolu/);
+});
+
 // ── The page ──
-test('panel on the phone: only over the private network of the owner', async () => {
-  const ip = (address: string) => [{ address, family: 'IPv4' }] as never;
-  assert.equal(privateAddress({ Tailscale: ip('100.101.2.3') }), '100.101.2.3');
-  assert.equal(privateAddress({ 'Wi-Fi': ip('192.168.0.9'), Tailscale: ip('169.254.1.1') }), undefined);
-  assert.equal(privateAddress({ Cellular: ip('100.101.2.3') }), undefined, 'a mobile provider uses the same numbers');
+test('panel on the phone: nothing is open before there is a password, and nothing is seen without it', async () => {
   const repo = tmp('telefon');
-  const p = await openPanel(repo, { port: 0, phone: '127.0.0.2' });
+  const host = 'pc.example.ts.net';
+  let opened = 0;
+  const p = await openPanel(repo, { port: 0, phone: { host, start: (_port, on) => { opened++; on({ url: `https://${host}/` }); return () => {}; } } });
+  const here = p.url.slice(0, -1);
+  // fetch() does not let a test choose the host, as Tailscale's proxy does.
+  const out = (url: string, o: { method?: string; body?: unknown; cookie?: string; origin?: string; host?: string } = {}) => new Promise<{ status: number; text: string; cookie?: string }>((ok, no) => {
+    const r = httpRequest({ host: '127.0.0.1', port: p.phonePort!(), path: url, method: o.method ?? 'GET', headers: { host: o.host ?? host, origin: o.origin ?? `https://${host}`, 'content-type': 'application/json', ...(o.cookie ? { cookie: o.cookie } : {}) } }, (a) => { let text = ''; a.on('data', (d) => { text += d; }); a.on('end', () => ok({ status: a.statusCode!, text, cookie: a.headers['set-cookie']?.[0] })); });
+    r.on('error', no);
+    r.end(o.body ? JSON.stringify(o.body) : undefined);
+  });
+  const set = (password: string) => fetch(`${here}/sifre`, { method: 'POST', headers: { 'content-type': 'application/json', origin: here }, body: JSON.stringify({ password }) });
+  const enter = (password: string, more = {}) => out('/giris', { method: 'POST', body: { password }, ...more });
+  const good = 'mavi kedi trende';
   try {
-    assert.equal(new URL(p.phoneUrl!).port, new URL(p.url).port);
-    assert.equal((await fetch(`${p.phoneUrl}durum`)).status, 200);
+    assert.deepEqual([opened, p.phonePort!()], [0, undefined]);
+    assert.equal((await set('kisa')).status, 409);
+    assert.equal((await set('aaaaaaaaaaaaaa')).status, 409);
+    assert.equal((await set(good)).status, 200);
+    assert.equal(opened, 1);
+    assert.doesNotMatch(readFileSync(path.join(path.dirname(settingsPath()), 'telefon.json'), 'utf8'), /mavi/);
+
+    const door = await out('/');
+    assert.match(door.text, /<title>Giriş/);
+    assert.ok(!door.text.includes(path.basename(repo)), 'not even the project is named');
+    for (const url of ['/durum', '/ihtiyac', '/modeller', '/telefon']) assert.equal((await out(url)).status, 401, url);
+    assert.equal((await enter(good, { origin: 'https://evil.example' })).status, 401);
+    assert.equal((await out('/', { host: '127.0.0.1' })).status, 403);
+
+    const first = await enter(good);
+    assert.match(first.cookie!, /^__Host-pm=[\w-]{43}; HttpOnly; Secure; SameSite=Lax/);
+    const cookie = first.cookie!.split(';')[0];
+    assert.equal((await out('/durum', { cookie })).status, 200);
+    assert.equal((await out('/sifre', { method: 'POST', body: { password: 'baska bir sifre' }, cookie })).status, 403, 'the password is set on this computer only');
+    assert.equal((await out('/telefon', { cookie })).status, 404);
+
+    for (let i = 0; i < 5; i++) assert.equal((await enter(`yanlis sifre ${i}`)).status, 401);
+    assert.equal((await enter(good)).status, 429, 'the right one waits too, so nothing can be learned');
+    assert.equal((await out('/durum', { cookie })).status, 200, 'who is in stays in');
+    assert.deepEqual(await login(good, Date.now() + 61_000).then((r) => 'token' in r), true);
+    await set('yeni mavi kedi trende');
+    assert.equal((await out('/durum', { cookie })).status, 401, 'a new password throws everybody out');
+    assert.equal(opened, 1);
   } finally { p.close(); gone(repo); }
+  assert.deepEqual(readFunnel('Available on the internet:\n\nhttps://x', host), { url: `https://${host}/` });
+  assert.match(readFunnel('Funnel is not enabled on your tailnet.\nTo enable, visit:\n\n  https://login.tailscale.com/f/funnel?node=abc\n', host).allow!, /node=abc$/);
 });
 
 test('panel: shows who works on what, forgets calls of a dead process, and answers only this computer', async () => {
@@ -367,5 +457,34 @@ test('panel: shows who works on what, forgets calls of a dead process, and answe
       assert.equal((await ask(host, '../../state.db')).status, 404);
     } finally { p.close(); }
   } finally { store.close(); gone(repo); }
+});
+test('panel: one page for every project; each answers for itself only', async () => {
+  const home = path.join(path.dirname(settingsPath()), 'projeler.json');
+  const all = tmp('hep');
+  const [first, other, never] = ['bir', 'iki', 'hic'].map((n) => { const d = path.join(all, n); mkdirSync(d); return d; });
+  for (const d of [first, other]) Store.forProject(d).close();
+  try {
+    note(first);
+    assert.ok(!existsSync(home), 'a throwaway folder is not noted');
+    writeFileSync(home, JSON.stringify([other, never, 'relative', 7]));
+    assert.ok(projects().includes(other) && !projects().includes(never), 'only where the factory worked');
+    const store = Store.forProject(other);
+    store.reserveCall({ runId: store.createRun({ mode: 'feature', title: 't', budgetCalls: 9 }), stepKey: 'puan-1', kind: 'verify', agentId: 'claude', family: 'claude', model: 'sonnet' });
+    store.close();
+    const p = await openPanel(first, { port: 0 });
+    const ask = (url: string) => fetch(`${p.url}${url}`);
+    try {
+      const list = (await (await ask('projeler')).json()) as { id: string; running: boolean }[];
+      assert.deepEqual([list[0].id, list[0].running], [idOf(other), true], 'what runs comes first');
+      assert.ok(list.some((x) => x.id === idOf(first)));
+      const name = async (url: string) => ((await (await ask(url)).json()) as { project: string }).project;
+      assert.equal(await name('durum'), path.basename(first));
+      assert.equal(await name(`durum?p=${idOf(other)}`), path.basename(other));
+      assert.equal((await ask(`durum?p=${idOf(never)}`)).status, 404);
+      const origin = p.url.slice(0, -1);
+      const r = await fetch(`${origin}/ihtiyac?p=${idOf(other)}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify({ rev: 'old', needs: {} }) });
+      assert.equal(r.status, 409);
+    } finally { p.close(); }
+  } finally { rmSync(home, { force: true }); gone(all); }
 });
 function tmpdirEmpty(): string { const d = tmp('bos'); process.on('exit', () => gone(d)); return d; }

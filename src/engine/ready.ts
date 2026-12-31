@@ -6,11 +6,15 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { loadGates, runGate, type GateResult } from '../gates/gates.ts';
+import { COMPUTER } from '../gates/fault.ts';
+import { loadGates, runGate, type Gate, type GateResult } from '../gates/gates.ts';
 import { loadPlay, play, PLAY_FILE, shotsOf, type PlayResult } from '../play/play.ts';
 import { isClean, productOf } from '../play/product.ts';
 import { TEST_FILE } from '../review/scans.ts';
 import { CHOSEN, CHOSEN_HINT } from './design.ts';
+import { Store } from '../store/db.ts';
+import { readNeeds, WAIVABLE } from './needs.ts';
+import { leftoverLine, leftovers, standing, type Leftover } from './leftover.ts';
 import { passedNames, rulesIn, rulesWithoutTest } from './rules.ts';
 
 export const READY_FILE = 'docs/proofmill/tam-urun.md';
@@ -19,13 +23,13 @@ const LOOK = path.join('.proofmill', 'ekran.json');
 
 export type LineState = 'tamam' | 'eksik' | 'muaf' | 'senin';
 export interface ReadyLine { id: string; label: string; state: LineState; note: string }
-export interface Ready { ok: boolean; commit: string; product?: string; lines: ReadyLine[] }
+export interface Ready { ok: boolean; commit: string; product?: string; lines: ReadyLine[]; /** Findings of the reviews that still have to be fixed; not kept in the file. */ unfixed?: Leftover[] }
 
 const STATES: [id: string, label: string][] = [
   ['durum-ilk-acilis', 'İlk açılış'], ['durum-bos', 'Boş ekran'], ['durum-yukleniyor', 'Beklerken'], ['durum-hata', 'Hata'], ['durum-cevrimdisi', 'İnternet yokken'],
 ];
 /** An app without a network has no slow, failed or offline screen; not every app goes to a store. */
-const MAY_WAIVE = new Set(['durum-bos', 'durum-yukleniyor', 'durum-hata', 'durum-cevrimdisi', 'magaza', 'gizlilik']);
+const MAY_WAIVE = new Set<string>(WAIVABLE);
 
 const git = (repo: string, args: string[]) => spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: repo, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).stdout ?? '';
 export const headOf = (repo: string): string => git(repo, ['rev-parse', 'HEAD']).trim();
@@ -33,14 +37,14 @@ export const headOf = (repo: string): string => git(repo, ['rev-parse', 'HEAD'])
 const basisOf = (repo: string): string | undefined => {
   const product = productOf(repo);
   const papers = ['plan.md', 'tasarim.md', 'tam-urun.md'].map((f) => { try { return readFileSync(path.join(repo, 'docs/proofmill', f), 'utf8'); } catch { return ''; } });
-  return product && createHash('sha256').update(JSON.stringify([product, ...papers])).digest('hex');
+  return product && createHash('sha256').update(JSON.stringify([product, ...papers, ...(readNeeds(repo)?.skip ?? [])])).digest('hex');
 };
 
-/** "- gizlilik: gerekmez, çünkü ..." lines of the project. */
+/** What the owner agreed to leave out, and the "- gizlilik: gerekmez, çünkü ..." lines of the project. */
 export function waivers(repo: string): Map<string, string> {
   const file = path.join(repo, READY_FILE);
   const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  return new Map([...text.matchAll(/^\s*-\s*([a-z-]+):\s*gerekmez,?\s*(?:çünkü\s*)?(\S.{5,})$/gmu)].filter((m) => MAY_WAIVE.has(m[1])).map((m) => [m[1], m[2].trim()]));
+  return new Map([...(readNeeds(repo)?.skip ?? []).map((s): [string, string] => [s.id, s.why]), ...[...text.matchAll(/^\s*-\s*([a-z-]+):\s*gerekmez,?\s*(?:çünkü\s*)?(\S.{5,})$/gmu)].filter((m) => MAY_WAIVE.has(m[1])).map((m): [string, string] => [m[1], m[2].trim()])]);
 }
 
 /** The look belongs to the files whose screens were looked at; pictures of an older build are no look at this one. */
@@ -67,7 +71,7 @@ export function readyNow(repo: string): Ready | undefined {
 
 interface Expo { expo?: { icon?: string; name?: string; version?: string; splash?: unknown; plugins?: unknown[]; ios?: { bundleIdentifier?: string }; android?: { package?: string } } }
 
-export async function readyCheck(repo: string, o: { say?: (l: string) => void; play?: (repo: string) => Promise<PlayResult>; /** The project, when `repo` is a copy that goes away. */ keepIn?: string } = {}): Promise<Ready> {
+export async function readyCheck(repo: string, o: { say?: (l: string) => void; play?: (repo: string) => Promise<PlayResult>; /** The project, when `repo` is a copy that goes away. */ keepIn?: string; /** The project's records; read from its folder when absent. */ store?: Store } = {}): Promise<Ready> {
   const say = o.say ?? (() => {});
   const lines: ReadyLine[] = [];
   const skip = waivers(repo);
@@ -113,13 +117,23 @@ export async function readyCheck(repo: string, o: { say?: (l: string) => void; p
   }
   say('denemeler koşuyor');
   const gates = loadGates(repo);
+  const measure = (g: Gate) => { const r = runGate(repo, g); return r.fault ? runGate(repo, g) : r; };
   // The robot has already played every flow, in more sizes than its own check does.
-  const runs = new Map<string, GateResult>(gates.map((g) => [g.name, g.kind === 'play' && robot ? { gate: g.name, kind: g.kind, ok: robot.ok, exitCode: robot.ok ? 0 : 1, text: '', stateId: '', valid: true, ...(robot.ok ? {} : { reason: 'robot sorun buldu' }) } : runGate(repo, g)]));
+  const runs = new Map<string, GateResult>(gates.map((g) => [g.name, g.kind === 'play' && robot ? { gate: g.name, kind: g.kind, ok: robot.ok, exitCode: robot.ok ? 0 : 1, text: '', stateId: '', valid: true, ...(robot.ok ? {} : { reason: 'robot sorun buldu' }) } : measure(g)]));
   const red = [...runs].filter(([, r]) => !r.ok);
-  add('denemeler', 'Bütün denemeler', gates.length > 0 && !red.length, red.length ? red.map(([n, r]) => `${n}: ${(r.reason ?? 'geçmiyor').split('\n')[0]}`).join('; ') : gates.length ? `${gates.length} kontrol geçiyor` : 'hiç deneme yok');
+  add('denemeler', 'Bütün denemeler', gates.length > 0 && !red.length, red.length ? red.map(([n, r]) => `${n}: ${r.fault ? `${COMPUTER} olabilir (${r.fault}): ` : ''}${(r.reason ?? 'geçmiyor').split('\n')[0]}`).join('; ') : gates.length ? `${gates.length} kontrol geçiyor` : 'hiç deneme yok');
   const rules = rulesIn(repo);
-  const bare = rulesWithoutTest(rules, passedNames(repo, gates, runs, files.filter((f) => TEST_FILE.test(f))));
+  const passed = passedNames(repo, gates, runs, files.filter((f) => TEST_FILE.test(f)));
+  const bare = rulesWithoutTest(rules, passed);
   add('kurallar', 'Planın her kuralı denendi', rules.length > 0 && !bare.length, !rules.length ? 'planda numaralı kural yok' : bare.length ? `geçen denemesi olmayan: ${bare.map((r) => r.id).join(', ')}` : `${rules.length} kural`);
+
+  const found = standing(openFindings(repo, o.keepIn ?? repo, o.store), passed);
+  // What only the owner can settle does not hold up the work, unless it is serious.
+  const waits = found.owner.filter((f) => f.severity === 'critical' || f.severity === 'high');
+  const todo = [found.unsorted.length && `${found.unsorted.length} bulguya bakılmadı (kalan)`, found.unfixed.length && `${found.unfixed.length} bulgu düzeltilmedi: ${found.unfixed.slice(0, 4).map((f) => f.tag).join(', ')}`, waits.length && `${waits.length} ciddi bulgu kullanıcının kararını bekliyor`].filter(Boolean);
+  add('kalan', 'Denetimden kalan bulgular', !todo.length, todo.length ? todo.join('; ') : 'açık bulgu yok');
+  lines.push(...found.owner.map((f) => ({ id: 'kalan-karar', label: 'Kararını bekleyen bulgu', state: 'senin' as const, note: leftoverLine(f) })));
+  if (found.left.length) lines.push({ id: 'kalan-birakilan', label: 'Bilerek bırakılan küçük bulgular', state: 'muaf', note: found.left.map(leftoverLine).join(' | ') });
 
   const look = readJson<{ product: string; ok: boolean }>(path.join(repo, LOOK));
   const seen = !!look?.product && look.product === productOf(repo);
@@ -156,7 +170,19 @@ export async function readyCheck(repo: string, o: { say?: (l: string) => void; p
     mkdirSync(path.join(home, '.proofmill'), { recursive: true });
     writeFileSync(path.join(home, RESULT), JSON.stringify(out, null, 2));
   }
-  return out;
+  return { ...out, unfixed: found.unfixed };
+}
+
+/** A project without records has no reviews behind it; none are made for a look. */
+function openFindings(repo: string, home: string, given?: Store): Leftover[] {
+  if (given) return leftovers(given, repo);
+  if (!existsSync(path.join(home, '.proofmill', 'state.db'))) return [];
+  const store = Store.forProject(home);
+  try {
+    return leftovers(store, repo);
+  } finally {
+    store.close();
+  }
 }
 
 const MARK: Record<LineState, string> = { tamam: '✓', eksik: '✗', muaf: '·', senin: '☐' };

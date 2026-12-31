@@ -25,6 +25,7 @@ export async function verifyHidden(t: TaskRun, c: Checked): Promise<boolean> {
     return false;
   }
   const h = await runHidden(t.o.repo, { taskId: t.taskId, commit: t.head, gate: t.testGate, record: t.store });
+  if (h.result?.fault) await t.measure(t.testGate); // stops here when it is this computer
   const visible = c.test?.tests?.executed ?? 0;
   const declared = declaredTests(t.hidden);
   const missing = notRun(h, t.hidden);

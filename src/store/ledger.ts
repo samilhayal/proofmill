@@ -174,7 +174,7 @@ function tail(file: string): string {
 }
 
 /** Newest session files of a CODEX_HOME (sessions/YYYY/MM/DD/rollout-*.jsonl), newest first. */
-function newestSessions(codexHome: string, max: number): string[] {
+export function newestSessions(codexHome: string, max: number): string[] {
   const root = path.join(codexHome, 'sessions');
   if (!existsSync(root)) return [];
   const out: string[] = [];

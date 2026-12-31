@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { AGREEMENT_FILE, deliver, deliveryIn, type DeliverOptions } from '../src/engine/deliver.ts';
+import { isPrivate, openRepo, runsOnBranch, type Gh } from '../src/engine/github.ts';
 import { Store, type Risk } from '../src/store/db.ts';
 
 const T = (name: string, body = '') => `import {test} from 'node:test';\nimport assert from 'node:assert';\ntest('${name}', () => {${body}});\n`;
@@ -27,7 +28,7 @@ function lab(line: string, fn: (l: Lab) => void, files: Record<string, string> =
     g('push', '-q', 'origin', 'main');
     fn({
       dir: r.dir, g, store, main: g('rev-parse', 'main').trim(), origin,
-      go: (x = {}) => deliver({ repo: r.dir, store, kind: 'task', id: 1, gates: [NODE_TEST], ...x }),
+      go: (x = {}) => deliver({ repo: r.dir, store, kind: 'task', id: 1, gates: [NODE_TEST], known: () => true, ...x }),
       work(changes, risk = 'medium') {
         const base = g('rev-parse', 'HEAD').trim();
         g('checkout', '-q', '-b', 'proofmill/task-1');
@@ -46,8 +47,9 @@ function lab(line: string, fn: (l: Lab) => void, files: Record<string, string> =
 }
 
 test('deliver: the choice is one line of the agreement; missing or empty means leave it', () => {
-  assert.equal(deliveryIn('# x\nno line'), 'dal');
-  assert.equal(deliveryIn('Teslim:\n'), 'dal');
+  assert.equal(deliveryIn('# x\nno line'), undefined);
+  assert.equal(deliveryIn('Teslim:\n'), undefined);
+  assert.equal(deliveryIn('Teslim: github'), 'github');
   assert.equal(deliveryIn('- Teslim: Birleştir\r\n'), 'birlestir');
   assert.equal(deliveryIn('Delivery: push'), 'gonder');
   assert.throws(() => deliveryIn('Teslim: belki'), /must be one of/);
@@ -187,3 +189,89 @@ test('deliver: a second push address, or a secret that only a merge brought, sto
     assert.match(l.go().notes[0], /looks like it holds a secret/);
   });
 });
+
+test('github: the work goes out on its own branch; the main branch stays, here and there', () => lab('Teslim: github', (l) => {
+  const at = l.work({ 'new.txt': 'x' }, 'high');
+  const r = l.go();
+  assert.deepEqual([r.ok, r.at], [true, 'github'], JSON.stringify(r));
+  assert.equal(l.origin('rev-parse', 'proofmill/task-1'), at);
+  assert.deepEqual([l.origin('rev-parse', 'main'), l.g('rev-parse', 'main').trim()], [l.main, l.main]);
+}));
+
+test('github: without a line only a repository known to be private gets the work', () => {
+  lab('', (l) => { l.work({ 'new.txt': 'x' }); const r = l.go({ known: undefined }); assert.deepEqual([r.ok, r.at], [true, 'dal']); assert.match(r.notes[0], /no private GitHub repository/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
+  lab('', (l) => { l.work({ 'new.txt': 'x' }); assert.equal(l.go({ known: () => true }).at, 'github'); });
+  lab('Teslim: dal', (l) => { l.work({ 'new.txt': 'x' }); assert.equal(l.go({ known: () => true }).at, 'dal', 'a written choice counts more'); });
+});
+
+test('github: a secret, the owner\'s own commits and a workflow that deploys any branch keep it here', () => {
+  lab('Teslim: github', (l) => { l.work({ 'key.txt': `AKIA${'Q7'.repeat(8)}\n` }); assert.match(l.go().notes[0], /holds a secret/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
+  lab('Teslim: github', (l) => { write(l.dir, 'mine.txt', 'm'); l.g('add', '-A'); l.g('commit', '-qm', 'mine'); l.work({ 'new.txt': 'x' }); assert.match(l.go().notes[0], /1 commit\(s\) of yours/); assert.ok(l.go({ approved: true }).ok); });
+  lab('Teslim: github', (l) => { l.work({ '.github/workflows/d.yml': 'on: push\njobs:\n  deploy: {}\n' }); assert.match(l.go().notes[0], /may go live by itself/); });
+  assert.deepEqual(['on: [push]\njobs:', 'on:\n  push:\n    branches: [main]\njobs:', "on:\n  push:\n    branches: ['**']\njobs:", 'on:\n  push:\n    branches-ignore:\n      - x\njobs:', 'on:\n  pull_request:\njobs:', 'on:\n  push:\n    tags:\n      - v1\njobs:', 'on:\n  push:\n    branches: [proofmill/task-1]\njobs:'].map((w) => runsOnBranch(w)), [true, false, true, true, false, false, true]);
+});
+
+test('github: what may not join the main branch there is still kept there on its own branch', () => lab('Teslim: gonder', (l) => {
+  const at = l.work({ 'new.txt': 'x' }, 'high');
+  const r = l.go();
+  assert.equal(r.ok, false);
+  assert.match(r.notes.at(-1)!, /a copy is on GitHub/);
+  assert.equal(l.origin('rev-parse', 'proofmill/task-1'), at);
+  assert.equal(l.origin('rev-parse', 'main'), l.main);
+}));
+
+test('deliver: without a repository "gonder" joins on this computer and says so', () => lab('Teslim: gonder', (l) => {
+  l.g('remote', 'remove', 'origin');
+  const at = l.work({ 'new.txt': 'x' });
+  const r = l.go();
+  assert.deepEqual([r.ok, r.at, r.commit], [true, 'birlestir', at], JSON.stringify(r));
+  assert.match(r.notes.join(), /only on this computer/);
+}));
+
+test('deliver: a night of several rounds is pushed as one, from where the night began', () => lab('Teslim: gonder', (l) => {
+  l.work({ 'one.txt': '1' });
+  l.g('checkout', '-q', 'proofmill/task-1');
+  const first = l.g('rev-parse', 'HEAD').trim();
+  write(l.dir, 'two.txt', '2'); l.g('add', '-A'); l.g('commit', '-qm', 'round two');
+  l.store.markVerified('task', 1, l.g('rev-parse', 'HEAD').trim(), first, 'medium');
+  l.g('checkout', '-q', 'main');
+  assert.match(l.go().notes[0], /stands on 1 commit/);
+  assert.ok(l.go({ from: l.main }).ok);
+}));
+
+test('github: a repository is opened only after a yes, always private, and never with a secret', () => lab('Teslim: gonder', (l) => {
+  const url = l.g('remote', 'get-url', 'origin').trim();
+  const bare = mkdtempSync(path.join(os.tmpdir(), 'proofmill-new-'));
+  try {
+    spawnSync('git', ['init', '-q', '--bare', '-b', 'main'], { cwd: bare });
+    const asked: string[][] = [];
+    const gh = (seen: boolean): Gh => (args) => { asked.push(args); if (args[1] === 'create') l.g('remote', 'add', 'origin', bare); return { ok: true, out: String(seen), err: '' }; };
+    assert.match(openRepo({ repo: l.dir, into: 'main', approved: true, gh: gh(true) }).lines[0], /does not say that it is private; nothing was changed|not say that it is private/);
+    l.g('remote', 'remove', 'origin');
+    const dry = openRepo({ repo: l.dir, into: 'main', name: 'app', gh: gh(true) });
+    assert.deepEqual([dry.ok, asked.length], [false, 0]);
+    assert.match(dry.lines[0], /PRIVATE/);
+    assert.throws(() => openRepo({ repo: l.dir, into: 'main', name: '--public', approved: true, gh: gh(true) }), /--name/);
+    const r = openRepo({ repo: l.dir, into: 'main', name: 'app', approved: true, gh: gh(true) });
+    assert.ok(asked[0].includes('--private') && !asked[0].includes('--public'));
+    assert.match(r.lines[0], /does not say that this repository is private/, 'an address GitHub does not vouch for gets nothing');
+    assert.equal(spawnSync('git', ['branch'], { cwd: bare, encoding: 'utf8' }).stdout, '');
+    write(l.dir, 'k.txt', `AKIA${'Q7'.repeat(8)}\n`); l.g('add', '-A'); l.g('commit', '-qm', 'k');
+    assert.match(openRepo({ repo: l.dir, into: 'main', name: 'app', approved: true, gh: gh(true) }).lines[0], /holds a secret/);
+    l.g('remote', 'set-url', 'origin', 'https://github.com/x/y.git');
+    assert.deepEqual([isPrivate(l.dir, gh(true)), isPrivate(l.dir, gh(false))], [true, false]);
+    assert.ok(url);
+  } finally { rmSync(bare, { recursive: true, force: true, maxRetries: 3 }); }
+}));
+
+test('github: a repository not known to be private gets nothing, and a key in a binary file is seen', () => {
+  lab('Teslim: github', (l) => { l.work({ 'new.txt': 'x' }); assert.match(l.go({ known: () => false }).notes[0], /not say that this repository is private/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
+  lab('Teslim: github', (l) => { l.work({ 'veri.bin': `\0\x01\x02AKIA${'Q7'.repeat(8)}\0\x03` }); assert.match(l.go().notes[0], /holds a secret/); });
+});
+
+test('github: what was deleted there does not count as being there', () => lab('Teslim: github', (l) => {
+  l.g('checkout', '-q', '-b', 'eski'); write(l.dir, 'mine.txt', 'm'); l.g('add', '-A'); l.g('commit', '-qm', 'mine'); l.g('push', '-q', 'origin', 'eski');
+  l.origin('update-ref', '-d', 'refs/heads/eski');
+  l.work({ 'new.txt': 'x' });
+  assert.match(l.go().notes[0], /1 commit\(s\) of yours/);
+}));

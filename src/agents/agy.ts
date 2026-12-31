@@ -38,6 +38,15 @@ export function agyAdapter(opts: { allowClaude?: boolean } = {}): AgentAdapter {
         return undefined;
       }
     },
+    ranOn(stdout) {
+      const line = stdout.split('\n').find((l) => l.includes('"event":"init"'));
+      try {
+        const model = line && (JSON.parse(line) as { init?: { model?: unknown } }).init?.model;
+        return typeof model === 'string' && model ? { model } : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     build(call: AgentCall, tmpDir: string): Invocation {
       if (!opts.allowClaude && call.model?.startsWith('claude')) {
         throw new Error('agy Claude models are disabled; use the claude agent');

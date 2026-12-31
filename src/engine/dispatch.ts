@@ -9,7 +9,7 @@ import { withReadWorktree } from '../worktree/worktree.ts';
 import { openLedger, readCodexLimits, usedNow, type Ledger, type LimitReading } from '../store/ledger.ts';
 import type { AgentCall, AgentResult } from '../agents/types.ts';
 import { balance, checkPolicy, full, opensAgain, PolicyError, resolveRole, tight, type Policy, type Rung } from '../router/policy.ts';
-import { stronger } from '../router/limits.ts';
+import { refusedAfter, stronger } from '../router/limits.ts';
 import { checkDailyCap } from '../router/budget.ts';
 import { settingsFor, type Settings } from '../setup/settings.ts';
 import { preflight, type Preflight } from '../agents/preflight.ts';
@@ -19,6 +19,8 @@ import { gatedCall } from './call.ts';
 const ASK_AGAIN_MS = 5 * 60_000;
 /** An account that refused without saying for how long is left alone for this time. */
 const UNKNOWN_LIMIT_MS = 3600_000;
+/** Accounts that answered with a model the owner does not allow: not asked again while this program runs. */
+const swapped = new Set<string>();
 
 export interface Worker {
   role: string;
@@ -112,13 +114,13 @@ export function ownDispatcher(store: Store, repo?: string): Dispatcher {
   return policyDispatcher(store, checkPolicy(s.policy), defaultAgents(s.accounts), openLedger(), s);
 }
 
-export function policyDispatcher(store: Store, given: Policy, agents: AgentAdapter[], ledger: Ledger = openLedger(), own: Partial<Pick<Settings, 'caps' | 'usage'>> = {}, probe: (a: AgentAdapter) => Promise<Preflight> = preflight): Dispatcher {
+export function policyDispatcher(store: Store, given: Policy, agents: AgentAdapter[], ledger: Ledger = openLedger(), own: Partial<Pick<Settings, 'caps' | 'usage' | 'answers'>> = {}, probe: (a: AgentAdapter) => Promise<Preflight> = preflight): Dispatcher {
   const checked = new Map<string, Preflight>();
   // Some limits count one model, not the account: Opus can be used up while Sonnet still answers.
   // Until when, so a long unattended run comes back to it.
   const usedUp = new Map<string, number>();
   const familyOf = (agentId: string, model: string) => getAgent(agentId, agents).familyOf(model);
-  const broken = (agentId: string, model: string) => (usedUp.get(`${agentId} ${model}`) ?? 0) > Date.now() || full(limits(agentId)) || checked.get(agentId)?.ok === false || !checkDailyCap(ledger, agentId, own.caps?.[agentId]).ok;
+  const broken = (agentId: string, model: string) => swapped.has(`${agentId} ${model}`) || (usedUp.get(`${agentId} ${model}`) ?? 0) > Date.now() || full(limits(agentId)) || checked.get(agentId)?.ok === false || !checkDailyCap(ledger, agentId, own.caps?.[agentId]).ok;
   const asked = new Map<string, { at: number; l: LimitReading | undefined }>();
   // What each account says about itself: codex in its session logs, agy when asked, claude after every call.
   const limits = (agentId: string): LimitReading | undefined => {
@@ -187,9 +189,10 @@ export function policyDispatcher(store: Store, given: Policy, agents: AgentAdapt
     },
     canResume: (w) => getAgent(w.agentId, agents).canResume === true,
     async call(w, call, site) {
+      if (swapped.has(`${w.agentId} ${w.model}`)) return { ok: false, reason: `${w.agentId} · ${w.model} answered with a model the owner does not allow; not asked again` };
       const adapter = getAgent(w.agentId, agents);
       const go = (cwd: string, disposable: boolean) =>
-        gatedCall({ store, ledger, cap: own.caps?.[adapter.id], runId: site.runId, taskId: site.taskId, stepKey: site.stepKey, kind: site.kind }, adapter, {
+        gatedCall({ store, ledger, cap: own.caps?.[adapter.id], refused: (ran) => refusedAfter(own.answers ?? {}, { model: w.model, effort: w.effort, ...(policy.roles[w.role]?.use.some((r) => r.allowed && r.model === w.model) ? { allowed: true as const } : {}) }, ran), runId: site.runId, taskId: site.taskId, stepKey: site.stepKey, kind: site.kind }, adapter, {
           ...call,
           cwd,
           disposableCwd: disposable || call.disposableCwd,
@@ -205,6 +208,7 @@ export function policyDispatcher(store: Store, given: Policy, agents: AgentAdapt
         return { ok: false, reason: (e as Error).message };
       }
       if (g.status === 'refused') return { ok: false, reason: g.reason };
+      if (g.result.notAllowed) swapped.add(`${w.agentId} ${w.model}`);
       if (g.result.rateLimited) {
         asked.delete(w.agentId);
         usedUp.set(`${w.agentId} ${w.model}`, opensAgain(limits(w.agentId)) ?? Date.now() + UNKNOWN_LIMIT_MS);

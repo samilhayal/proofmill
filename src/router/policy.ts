@@ -10,6 +10,8 @@ export interface Rung {
   agent: string;
   model: string;
   effort?: string;
+  /** The owner chose this model for this one job although it is banned or over the ceiling. */
+  allowed?: true;
 }
 
 export interface Role {

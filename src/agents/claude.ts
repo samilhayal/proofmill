@@ -2,7 +2,7 @@
 
 import { resolveLauncher } from './resolve.ts';
 import { extractJson, findUsage, schemaInstruction } from './parse-util.ts';
-import type { AccountLimits, AgentAdapter, AgentCall, Invocation, LimitWindow, Parsed, RawRun } from './types.ts';
+import type { AccountLimits, AgentAdapter, AgentCall, Invocation, LimitWindow, Parsed, RanOn, RawRun } from './types.ts';
 
 const READ_TOOLS = ['Read', 'Grep', 'Glob'];
 const WRITE_TOOLS = [...READ_TOOLS, 'Edit', 'Write'];
@@ -31,6 +31,13 @@ export function claudeLimits(stdout: string): AccountLimits | undefined {
   };
   const [primary, secondary] = [win('five_hour', 300), win('seven_day', 10_080)];
   return primary || secondary ? { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) } : undefined;
+}
+
+/** The model of the last answer. Small helper calls the CLI makes on its own are not the worker. */
+export function claudeRanOn(stdout: string): RanOn | undefined {
+  const said = events(stdout, 'assistant').filter((e) => !e.parent_tool_use_id).map((e) => (e.message as { model?: unknown } | undefined)?.model);
+  const model = said.findLast((m) => typeof m === 'string' && m && !m.startsWith('<')) ?? events(stdout, 'system').find((e) => e.subtype === 'init')?.model;
+  return typeof model === 'string' && model ? { model } : undefined;
 }
 
 export function claudeAdapter(): AgentAdapter {
@@ -73,6 +80,7 @@ export function claudeAdapter(): AgentAdapter {
       return { command: launcher.command, args, stdin };
     },
     limitsIn: claudeLimits,
+    ranOn: claudeRanOn,
     // Files the worker read are in the stream too; a file about quotas is not a limit.
     failureText: (stdout) => [...events(stdout, 'result'), ...events(stdout, 'rate_limit_event').filter((e) => (e.rate_limit_info as { status?: string } | undefined)?.status === 'rejected')].map((e) => JSON.stringify(e)).join('\n') || (stdout.includes('"type":"system"') ? '' : stdout),
     parse(run: RawRun): Parsed {

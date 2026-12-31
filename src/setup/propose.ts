@@ -69,7 +69,7 @@ interface Pick {
 }
 
 /** "claude:opus*3+gpt" → who does the job, checked against what this machine has. */
-function readPicks(job: string, value: string, have: Map<Family, string[]>, table: ModelTable, refused: (model: string) => string | undefined = () => undefined): Pick[] {
+function readPicks(job: string, value: string, have: Map<Family, string[]>, table: ModelTable, refused: (model: string) => string | undefined = () => undefined, allowed?: string): Pick[] {
   const def = JOBS.find((j) => j.id === job);
   if (!def) throw new SettingsError(`"${job}" diye bir iş yok; işler: ${JOBS.map((j) => j.id).join(', ')}`);
   const picks = value.split('+').map((one): Pick => {
@@ -78,6 +78,7 @@ function readPicks(job: string, value: string, have: Map<Family, string[]>, tabl
     const [, family, model, n] = m as unknown as [string, Family, string | undefined, string | undefined];
     if (!have.has(family)) throw new SettingsError(`${job}: "${family}" kullanılan hesaplar arasında yok (${[...have.keys()].join(', ')})`);
     if (job !== 'fikir' && !Object.keys(table.roles).some((r) => def.roles(r) && table.roles[r].wish.some((w) => w.startsWith(`${family}.`)))) throw new SettingsError(`${FAMILY_NAME[family]} bu işi yapamaz: ${def.label}`);
+    if (model && `${family}:${model}` === allowed) return { family, model, count: Number(n ?? 1) };
     const no = model && refused(model);
     if (no) throw new SettingsError(`${job}: ${model} kullanılamaz, ${no}`);
     if (model && !have.get(family)!.includes(model)) throw new SettingsError(`${job}: "${model}" bu hesapta yok; olanlar: ${have.get(family)!.join(', ')}`);
@@ -100,6 +101,8 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
   const effort = a.ceiling && readCeiling(a.ceiling).effort === 'low' ? 'low' : 'medium';
   const refused = (family: Family, model: string) => refusal(limits, { model, ...(family === 'gemini' ? {} : { effort }) });
   const have = new Map<Family, string[]>();
+  // A model the owner allowed for one job; it has to be on every account of its family.
+  const allow = Object.fromEntries(Object.entries(a.allow ?? {}).filter(([job, v]) => a.set?.[job]?.replace(/\*\d$/, '') === v && accounts.some((x) => v.startsWith(`${x.family}:`)) && accounts.every((x) => !v.startsWith(`${x.family}:`) || x.models.includes(v.slice(x.family.length + 1)))));
   for (const family of FAMILIES) {
     const lists = accounts.filter((x) => x.family === family).map((x) => x.models);
     // Two accounts of one family share the work, so only models both have count.
@@ -116,7 +119,7 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
   }
   const usage = Object.fromEntries([...have.keys()].map((f) => [f, a.usage?.[f] ?? SUGGESTED_USAGE[f]])) as Partial<Record<Family, Usage>>;
   const byChat = !a.set?.kod || a.set.kod === 'sohbet';
-  const set = new Map(Object.entries(a.set ?? {}).filter(([job, v]) => !nobody(job, v)).map(([job, v]) => [job, readPicks(job, v, have, table, (m) => refusal(limits, { model: m, effort: EFFORT_FREE }))]));
+  const set = new Map(Object.entries(a.set ?? {}).filter(([job, v]) => !nobody(job, v)).map(([job, v]) => [job, readPicks(job, v, have, table, (m) => refusal(limits, { model: m, effort: EFFORT_FREE }), allow[job])]));
   const oneFamily = have.size === 1;
   const chat = [...have.keys()][0];
 
@@ -147,7 +150,7 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
     const use: Rung[] = [];
     const ladder = wishes.sort((x, y) => place(x) - place(y)).map(([family, tier, own]) => rung(family, tier, own));
     // A model named by hand goes first; the others stay behind it for when its limit is reached.
-    if (picked?.model && ladder[0]) ladder.unshift(...ladder.filter((x) => x?.agent === ladder[0]!.agent && x.model === ladder[0]!.model && x.effort !== 'high').map((x) => ({ ...x!, model: picked.model! })));
+    if (picked?.model && ladder[0]) ladder.unshift(...ladder.filter((x) => x?.agent === ladder[0]!.agent && x.model === ladder[0]!.model && x.effort !== 'high').map((x) => ({ ...x!, model: picked.model!, ...(allow[named!] ? { allowed: true as const } : {}) })));
     const first = ladder.find((x) => x);
     const spare = backups.flatMap((b): Rung[] => {
       const mine = ladder.filter((x): x is Rung => !!x && x.agent === agentOf(b.family) && (!b.model || x.model === b.model));
@@ -181,7 +184,7 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
   }
   return {
     version: 1, savedAt: new Date().toISOString(),
-    answers: { use: accounts.map((x) => x.id), usage: a.usage ?? {}, set: a.set ?? {}, block: a.block ?? [], ...(a.ban?.length ? { ban: a.ban } : {}), ...(a.ceiling ? { ceiling: a.ceiling } : {}), ...(a.backup?.length ? { backup: a.backup } : {}) },
+    answers: { use: accounts.map((x) => x.id), usage: a.usage ?? {}, set: a.set ?? {}, block: a.block ?? [], ...(a.ban?.length ? { ban: a.ban } : {}), ...(a.ceiling ? { ceiling: a.ceiling } : {}), ...(a.backup?.length ? { backup: a.backup } : {}), ...(Object.keys(allow).length ? { allow } : {}) },
     chat, writer: byChat ? 'sohbet' : 'isci', // One writer at a time keeps the app of one piece; more only when the owner asks for it.
     parallel: set.get('kod')?.[0].count ?? 1,
     accounts: accounts.map(({ id, cli, home }) => ({ id, cli, ...(home ? { home } : {}) })),

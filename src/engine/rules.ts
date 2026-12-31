@@ -22,7 +22,8 @@ export interface PlanRule {
   untestable: boolean;
 }
 
-export const RULE_ID = /^K\d{1,3}$/;
+/** A rule of the plan, or an open finding of a review (leftover.ts). */
+export const RULE_ID = /^(?:K\d{1,3}|B\d{1,9}-[0-9a-f]{4})$/;
 const RULE_LINE = /^\s*(?:[-*+]\s+)?\*{0,2}(K\d{1,3})\*{0,2}\s*(\(denenemez\))?\s*:\*{0,2}\s*(\S.*)$/;
 
 /** Numbered rules of a plan; an indented next line belongs to the rule above it. */
@@ -49,18 +50,21 @@ export const readIf = (dir: string, file: string) => {
 export const rulesIn = (dir: string): PlanRule[] => planRules(readIf(dir, PLAN_FILE));
 
 /** The rules a task names, from the plan in its own copy. */
-export function pickRules(dir: string, ids: string[]): PlanRule[] {
-  const all = ids.length ? rulesIn(dir) : [];
+export function pickRules(dir: string, ids: string[], findings: () => PlanRule[] = () => []): PlanRule[] {
+  const all = ids.length ? [...rulesIn(dir), ...(ids.some((id) => id.startsWith('B')) ? findings() : [])] : [];
   return [...new Set(ids)].map((id) => {
     const rule = all.find((r) => r.id === id);
+    if (!rule && id.startsWith('B')) throw new TaskError(`finding ${id} is not open in this project; see: kalan`);
     if (!rule) throw new TaskError(`rule ${id} is not in ${PLAN_FILE} at the starting commit; write it there as "- ${id}: ..." and commit the plan`);
     return rule;
   });
 }
 
 /** The rules as part of the request, so whoever writes, tests or reviews reads the same words. */
-export const withRules = (request: string, rules: PlanRule[]): string =>
-  rules.length ? `${request}\n\nRules of the plan this work must meet:\n${rules.map((r) => `- ${r.id}${r.untestable ? ' (cannot be tested here)' : ''}: ${r.text}`).join('\n')}` : request;
+export const withRules = (request: string, rules: PlanRule[]): string => {
+  const lines = (title: string, of: PlanRule[]) => (of.length ? `\n\n${title}:\n${of.map((r) => `- ${r.id}${r.untestable ? ' (cannot be tested here)' : ''}: ${r.text}`).join('\n')}` : '');
+  return `${request}${lines('Rules of the plan this work must meet', rules.filter((r) => r.id.startsWith('K')))}${lines('Findings of a review this work must close', rules.filter((r) => !r.id.startsWith('K')))}`;
+};
 
 const carries = (name: string, id: string) => new RegExp(`(?<![A-Za-z0-9])${id}(?![A-Za-z0-9])`).test(name);
 

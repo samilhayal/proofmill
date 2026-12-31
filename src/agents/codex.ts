@@ -1,10 +1,11 @@
 // Codex CLI `exec`. One adapter per CODEX_HOME so each ChatGPT account keeps its own quota.
 
-import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveLauncher } from './resolve.ts';
 import { findUsage, parseJsonLines } from './parse-util.ts';
-import type { AgentAdapter, AgentCall, Invocation, JsonSchema, Parsed, RawRun } from './types.ts';
+import type { AgentAdapter, AgentCall, Invocation, JsonSchema, Parsed, RanOn, RawRun } from './types.ts';
+import { newestSessions } from '../store/ledger.ts';
 
 /**
  * OpenAI strict structured output requires every object to list all properties as required
@@ -61,6 +62,20 @@ function drawn(home: string, thread: string): string[] {
   return readdirSync(dir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).map((f) => path.join(dir, f)).sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
 }
 
+/** Codex does not print its model; the session's own log names it for every turn. A continued session keeps its old file. */
+function ranOn(home: string, stdout: string): RanOn | undefined {
+  const thread = (parseJsonLines(stdout).find((e) => (e as { type?: string }).type === 'thread.started') as { thread_id?: string } | undefined)?.thread_id;
+  if (!thread) return undefined;
+  try {
+    const file = newestSessions(home, Infinity).find((f) => path.basename(f).includes(thread));
+    const turn = file && parseJsonLines(readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('"turn_context"')).join('\n')).findLast((e) => (e as { type?: string }).type === 'turn_context');
+    const p = (turn as { payload?: { model?: unknown; effort?: unknown } } | undefined)?.payload;
+    return typeof p?.model === 'string' ? { model: p.model, ...(typeof p.effort === 'string' ? { effort: p.effort } : {}) } : undefined;
+  } catch {
+    return undefined; // no log, no word on it
+  }
+}
+
 export function codexAdapter(id: string, codexHome: string): AgentAdapter {
   return {
     id,
@@ -77,6 +92,7 @@ export function codexAdapter(id: string, codexHome: string): AgentAdapter {
         return undefined;
       }
     },
+    ranOn: (stdout) => ranOn(codexHome, stdout),
     envPassthrough: [],
     fixedEnv: { CODEX_HOME: codexHome },
     build(call: AgentCall, tmpDir: string): Invocation {

@@ -22,8 +22,8 @@ const AGREEMENT = `# Var olan uygulama: anlaşma
 
 ## Kullanıcının vereceği kararlar (para, hesap, yayın)
 
-## Bitince (dal: kendi dalında kalsın · birlestir: ana dala · gonder: ana dala ve GitHub'a)
-Teslim: dal
+## Bitince (dal: bu bilgisayarda kendi dalında · github: GitHub'da kendi dalında · birlestir: ana dala · gonder: ana dala ve GitHub'a)
+Teslim: github
 
 ## Denenemeyecek olanlar
 `;

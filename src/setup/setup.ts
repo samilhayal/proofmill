@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { Family } from '../agents/types.ts';
 import { loadRegistry, SKILL_CACHE, syncSkills } from '../skills/registry.ts';
 import { detect, unsupported, type Found } from './detect.ts';
-import { looser } from '../router/limits.ts';
+import { looser, refusal } from '../router/limits.ts';
 import { change, FAMILY_NAME, HELP, jobTable, propose, shares } from './propose.ts';
 import { hasSettings, projectFile, readSettings, settingsFor, settingsPath, writeProjectModels, SettingsError, writeSettings, type Answers, type Settings } from './settings.ts';
 
@@ -123,7 +123,7 @@ export async function screen(found: Found[], start: Answers, t: Talk): Promise<S
  * `proofmill modeller --repo DIR`: the models of one project, chosen when its development starts.
  * Without words it shows what holds now; with them, what would change; `save` keeps it.
  */
-export async function projectModels(repo: string, o: { words?: string; save?: boolean; find?: () => Promise<Found[]>; say?: Talk['say'] } = {}): Promise<void> {
+export async function projectModels(repo: string, o: { words?: string; save?: boolean; find?: () => Promise<Found[]>; say?: Talk['say']; /** Only the page sets this, after the owner saw the warning: "job" and the "family:model" over the limits. */ allow?: [string, string] } = {}): Promise<void> {
   const say = o.say ?? ((l: string) => console.log(l));
   const base = readSettings();
   const now = settingsFor(repo);
@@ -133,6 +133,7 @@ export async function projectModels(repo: string, o: { words?: string; save?: bo
     if (/(^|\s)(yasak|blocked|hesap|accounts|kota|usage)=/.test(o.words ?? '')) throw new SettingsError('hesaplar, kota ve yasak projeler yalnız kurulumda değişir: node setup.mjs');
     const start = stillFits(found, { ...now.answers, use: base.accounts.map((a) => a.id), usage: base.answers.usage, block: base.blockedProjects }, say);
     const next = change(found, start, o.words ?? '');
+    if (o.allow) next.allow = { ...next.allow, [o.allow[0]]: o.allow[1] };
     const freed = (base.answers.ban ?? []).filter((w) => !next.ban?.includes(w));
     if (freed.length) throw new SettingsError(`${freed.join(', ')} kurulumda yasaklanmış; yasağı yalnız kurulum kaldırır: node setup.mjs`);
     if (looser(next.ceiling, base.answers.ceiling)) throw new SettingsError(`kurulumdaki üst sınır ${base.answers.ceiling}; bir proje onu yalnız düşürebilir. Yükseltmek için: node setup.mjs`);
@@ -141,6 +142,36 @@ export async function projectModels(repo: string, o: { words?: string; save?: bo
   settingsLines(s).forEach((l) => say(l));
   if (o.save) say(`\nBu proje için kaydedildi: ${writeProjectModels(repo, s, base)}`);
   else say(o.words ? '\nHenüz kaydedilmedi; aynı komuta --save ekle.' : existsSync(projectFile(repo)) ? '\nBu tablo bu proje için seçildi.' : '\nBu proje için seçim yapılmadı; kurulumdaki tablo geçerli.');
+}
+
+/** For every job of this project: who does it now and whom the owner may choose instead. What is banned or over the ceiling is shown with the reason. */
+export function jobChoices(repo: string, found: Found[]): { id: string; label: string; who: string; now: string; options: { value: string; label: string; /** Why the owner has to say yes to it first. */ over?: string }[] }[] {
+  const base = readSettings();
+  const s = settingsFor(repo);
+  const mine = found.filter((f) => base.accounts.some((a) => a.id === f.id) && f.signedIn);
+  const start = stillFits(mine, { ...s.answers, use: base.accounts.map((a) => a.id), usage: base.answers.usage, block: base.blockedProjects }, () => {});
+  const fits = (job: string, v: string, allow = false): boolean => {
+    try {
+      propose(mine, { ...start, set: { ...start.set, [job]: v }, allow: { ...start.allow, ...(allow ? { [job]: v } : {}) } });
+      return true;
+    } catch (e) {
+      if (e instanceof SettingsError) return false;
+      throw e;
+    }
+  };
+  const limits = { ban: s.answers.ban, ceiling: s.answers.ceiling };
+  const models = [...new Map(mine.flatMap((f) => f.models.map((m): [string, string] => [`${f.family}:${m}`, `${FAMILY_NAME[f.family]} · ${m}`])))];
+  return jobTable(s).filter((r) => r.id !== 'fikir').map((r) => {
+    const set = s.answers.set?.[r.id];
+    // Only the code has a number of workers; the page changes who writes, not how many.
+    const now = set?.replace(/\*\d$/, '') ?? 'oneri';
+    const own = [...(['kod', 'kritik', 'metin', 'gorsel'].includes(r.id) ? [['sohbet', 'Bu sohbet']] : []), ...(r.id === 'gorsel' ? [['yok', 'Kapalı']] : []), ...models.filter(([v]) => fits(r.id, v, true))];
+    const options = [['oneri', 'Önerilen'], ...own, ...(now !== 'oneri' && !own.some(([v]) => v === now) ? [[now, now]] : [])].map(([value, label]) => {
+      const over = value.includes(':') && !fits(r.id, value) ? refusal(limits, { model: value.slice(value.indexOf(':') + 1), effort: 'low' }) ?? 'sınırın dışında' : undefined;
+      return { value, label, ...(over ? { over } : {}) };
+    });
+    return { id: r.id, label: r.label, who: r.warn ? `${r.who} (${r.warn})` : r.who, now, options };
+  });
 }
 
 // ── Saving ──

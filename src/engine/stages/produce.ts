@@ -16,6 +16,7 @@ import { createLock, scanForBypass } from '../../tests/lock.ts';
 import { linkNodeModules, withReadWorktree } from '../../worktree/worktree.ts';
 import { lessons, noteFailures } from '../lessons.ts';
 import { applyEdits, type Edit } from '../../tests/edits.ts';
+import { needsSection } from '../needs.ts';
 import * as P from '../prompts.ts';
 import { TAKEOVER, type Checked, type StageResult, type TaskRun } from '../task-run.ts';
 import { askThePlan } from './replan.ts';
@@ -104,7 +105,7 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
   const skills = methodNotes(t);
   const before = lessons(t.store);
   const design = [
-    designRules(t), flowRules(t), t.decisions,
+    designRules(t), needsSection(t.dir), flowRules(t), t.decisions,
     o.earlier ? P.section('earlier_decisions', o.earlier) : '',
     o.alongside ? P.section('parallel_work', o.alongside) : '',
     before.length ? P.section('seen_before', before.join('\n')) : '',

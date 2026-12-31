@@ -10,7 +10,11 @@ Kapsam küçük olabilir; içindeki her şey gerçek kullanıcıya hazır olur. 
    - Gerçekten gereksizse `docs/proofmill/tam-urun.md`: `- durum-hata: gerekmez, çünkü uygulama ağ kullanmaz`. Yalnız ağ ve boş
      ekran durumları, mağaza ve gizlilik böyle geçilebilir. Gerekçeyi kullanıcıya söyle.
    - ☐ satırları (gerçek telefon, mağaza onayı) kullanıcının adımıdır; yapılmış gibi yazma.
-3. `puan --repo D`: iki model tasarım, teknoloji, kod, performans, güvenlik, ilk an (hook) ve geri dönme (retention) için ayrı puan verir,
+   - **Kalan bulgular** satırı ✗ ise `kalan --repo D`: başka model, denetimlerin açık bıraktığı her bulguyu bugünkü kodla karşılaştırır
+     (düzelmiş, hata değil, düzeltilecek, bırakılabilir, kullanıcının kararı). Düzeltilecekler için verdiği `ekip` komutunu çalıştır.
+     Kullanıcıya kalanları tek mesajda şıklı sor; cevabı `--kapat ID --neden "…"` ya da `--duzelt ID --neden "…"` ile yaz.
+     Bulguyu kullanıcı demeden sen kapatma.
+3. `puan --repo D`: iki model onaylı ihtiyaç listesindeki kriterlere, liste yoksa tasarım, teknoloji, kod, performans, güvenlik, ilk an (hook) ve geri dönme (retention) için ayrı puan verir,
    sonra bir kez tartışır. Düşük olan geçer. 8 altı her başlığın "yapılacak" satırlarını iş yap, sonra 1, 2 ve 3'ü yeniden koş; ikinci
    seferde yalnız 8 altı yeniden puanlanır. En çok iki iyileştirme turu; hâlâ 8 altıysa puanı ve nedenini söyle, kararı kullanıcı verir.
    - Puan görüştür, kanıt değildir. Geri dönme puanı gerçek kullanıcı gelene kadar tahmindir; böyle söyle.

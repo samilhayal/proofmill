@@ -1,7 +1,7 @@
 // Final verification of the exact commit in a clean checkout (no ignored or stray files).
 
 import { compareOtherGate, compareToBaseline } from '../../gates/baseline.ts';
-import { runGate, type GateResult } from '../../gates/gates.ts';
+import type { GateResult } from '../../gates/gates.ts';
 import { auditPackages } from '../../gates/hygiene.ts';
 import { linkNodeModules, withReadWorktree } from '../../worktree/worktree.ts';
 import { passedNames, rulesWithoutTest } from '../rules.ts';
@@ -14,7 +14,7 @@ export async function finalVerify(t: TaskRun): Promise<StageResult> {
     const oldRed: string[] = [];
     const runs = new Map<string, GateResult>();
     for (const g of t.gates) {
-      const r = runGate(clean.dir, g, { store: t.store, taskId: t.taskId });
+      const r = await t.measure(g, clean.dir);
       runs.set(g.name, r);
       if (g === t.testGate) {
         const v = compareToBaseline(t.baseline, r);

@@ -17,7 +17,7 @@ const PKG = { 'package.json': '{"type":"module"}\n', 'base.test.mjs': "import {t
 const okTest = (name: string, body = '') => `import {test} from 'node:test';\nimport assert from 'node:assert';\n${body || `test('${name}', () => assert.ok(true));`}\n`;
 
 /** Each part's request is "<file> <text>[ | <file> <text>]": the worker writes exactly that. */
-async function team(parts: Part[], o: { parallel?: number; only?: string[]; files?: Record<string, string>; onProduce?: (call: WorkerCall, w: Worker) => ReturnType<Handler>; edit?: (d: Dispatcher) => Dispatcher } = {}, check: (r: TeamReport, x: { dir: string; g: (...a: string[]) => string; most: number; prompts: string[]; said: string[] }) => void) {
+async function team(parts: Part[], o: { parallel?: number; only?: string[]; files?: Record<string, string>; onProduce?: (call: WorkerCall, w: Worker) => ReturnType<Handler>; edit?: (d: Dispatcher) => Dispatcher } = {}, check: (r: TeamReport, x: { dir: string; g: (...a: string[]) => string; most: number; prompts: string[]; said: string[]; sent: string[] }) => void) {
   const r = repo({ ...PKG, ...o.files });
   const store = new Store(':memory:');
   const hidden = mkdtempSync(path.join(os.tmpdir(), 'proofmill-hid-'));
@@ -26,6 +26,7 @@ async function team(parts: Part[], o: { parallel?: number; only?: string[]; file
   let most = 0;
   const prompts: string[] = [];
   const said: string[] = [];
+  const sent: string[] = [];
   const plain = scripted({
     produce: (call, w) => {
       prompts.push(call.prompt);
@@ -50,8 +51,8 @@ async function team(parts: Part[], o: { parallel?: number; only?: string[]; file
     },
   };
   try {
-    const report = await runTeam({ repo: r.dir, base: 'HEAD', parts: readParts(JSON.stringify(parts.map((p) => ({ mode: 'quick', risk: 'low', size: 'S', ...p })))), only: o.only, parallel: o.parallel ?? 3, dispatcher: o.edit ? o.edit(slow) : slow, store, gates: [NODE_TEST], say: (l) => said.push(l) });
-    check(report, { dir: r.dir, g: r.g as (...a: string[]) => string, most, prompts, said });
+    const report = await runTeam({ repo: r.dir, base: 'HEAD', parts: readParts(JSON.stringify(parts.map((p) => ({ mode: 'quick', risk: 'low', size: 'S', ...p })))), only: o.only, parallel: o.parallel ?? 3, dispatcher: o.edit ? o.edit(slow) : slow, store, gates: [NODE_TEST], say: (l) => said.push(l), onJoined: (branch, commit) => sent.push(`${branch} ${commit}`) });
+    check(report, { dir: r.dir, g: r.g as (...a: string[]) => string, most, prompts, said, sent });
   } finally {
     store.close();
     delete process.env.PROOFMILL_HIDDEN_DIR;
@@ -66,6 +67,8 @@ test('three workers at the same time end on one branch; the owner\'s branch does
   await team([{ id: 'a', request: 'a.txt bir' }, { id: 'b', request: 'b.txt iki' }, { id: 'c', request: 'c.txt üç' }], {}, (r, x) => {
     assert.deepEqual(states(r), { a: 'birlesti', b: 'birlesti', c: 'birlesti' }, x.said.join('\n'));
     assert.equal(x.most, 3);
+    assert.equal(x.sent.length, 3, 'a copy can go out after every part');
+    assert.equal(x.sent[2], `${r.branch} ${x.g('rev-parse', r.branch!).trim()}`);
     for (const [f, t] of [['a.txt', 'bir'], ['b.txt', 'iki'], ['c.txt', 'üç']]) assert.equal(x.g('show', `${r.branch}:${f}`).trim(), t);
     assert.equal(x.g('rev-list', '--count', 'HEAD').trim(), '1');
     assert.equal(x.g('worktree', 'list').trim().split('\n').length, 1, 'no work folder is left');

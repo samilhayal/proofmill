@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { baselineOf, compareOtherGate, compareToBaseline } from '../gates/baseline.ts';
+import { COMPUTER } from '../gates/fault.ts';
 import { loadGates, runGate, type Gate, type GateResult } from '../gates/gates.ts';
 import { mergeFlows } from '../play/flows.ts';
 import { PLAY_FILE } from '../play/play.ts';
@@ -124,6 +125,8 @@ export interface TeamOptions {
   gates?: Gate[];
   fetch?: TaskOptions['fetch'];
   say?: (line: string) => void;
+  /** After a part has joined and every check passed on the result. */
+  onJoined?: (branch: string, commit: string, base: string) => void;
 }
 
 export interface TeamReport {
@@ -152,7 +155,7 @@ export async function runTeam(o: TeamOptions): Promise<TeamReport> {
 }
 
 /** Goes on with a team that was cut off: parts that passed stay, unfinished ones continue from their last stage. */
-export async function resumeTeam(o: Pick<TeamOptions, 'repo' | 'dispatcher' | 'store' | 'gates' | 'fetch' | 'say'> & { runId: number }): Promise<TeamReport> {
+export async function resumeTeam(o: Pick<TeamOptions, 'onJoined' | 'repo' | 'dispatcher' | 'store' | 'gates' | 'fetch' | 'say'> & { runId: number }): Promise<TeamReport> {
   assertAllowedProject(o.repo);
   const cp = claimCheckpoint(o.store, 'ekip', o.runId);
   const left = path.join(worktreesDir(o.repo), cp.tree);
@@ -165,7 +168,7 @@ export async function resumeTeam(o: Pick<TeamOptions, 'repo' | 'dispatcher' | 's
   }
   cp.tree = `ekip-${o.runId}-${Date.now().toString(36)}`;
   // A part that a limit stopped, and those that waited for it, get their turn again.
-  const again = (r: PartResult) => !r.ok && (r.state === 'baslamadi' || (cp.tasks[r.id] !== undefined && !!checkpointOf(o.store, 'task', cp.tasks[r.id])));
+  const again = (r: PartResult) => !r.ok && (r.state === 'baslamadi' || r.state === 'bilgisayar' || (cp.tasks[r.id] !== undefined && !!checkpointOf(o.store, 'task', cp.tasks[r.id])));
   cp.done = cp.done.filter((r) => !again(r));
   saveCheckpoint(o.store, 'ekip', o.runId, cp);
   return work({ ...o, base: cp.base, parts: cp.parts, only: cp.only, parallel: cp.parallel }, o.runId, cp);
@@ -214,12 +217,20 @@ async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<
       }
       const now = new Map<string, GateResult>();
       const broken: string[] = [];
+      const sick: { g: Gate; fault: string }[] = [];
       for (const g of gates()) {
-        const r = runGate(wt.dir, g);
+        let r = runGate(wt.dir, g);
+        if (r.fault) r = runGate(wt.dir, g);
         now.set(g.name, r);
         const was = runs.get(g.name);
         const v = g.kind === 'test' && was ? compareToBaseline(baselineOf(was), r) : compareOtherGate(was, r);
         if (v.blocking) broken.push(`${g.name}: ${v.reason}`);
+        if (v.blocking && r.fault && was && !was.fault) sick.push({ g, fault: r.fault });
+      }
+      if (broken.length && sick.length === broken.length) {
+        // The joined code from before this part passed these checks; if all fail the same way now, no part is at fault.
+        git(wt.dir, ['reset', '--hard', '-q', head]);
+        if (sick.every((s) => runGate(wt.dir, s.g).fault === s.fault)) return back('bilgisayar', `${COMPUTER}: ${sick.map((s) => `${s.g.name}: ${s.fault}`).join('; ')}`);
       }
       if (broken.length) return back('birlikte-bozuk', `works alone, breaks with the earlier parts: ${broken.join('; ')}`);
       git(wt.dir, ['reset', '--hard', '-q', 'HEAD']);
@@ -235,6 +246,7 @@ async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<
       tip = joined;
       runs = now;
       head = joined;
+      o.onJoined?.(branch, joined, cp.base);
       return { id: p.id, ok: true, state: 'birlesti', note: 'joined; all checks pass together', branch: task.branch, task };
     };
 
@@ -297,7 +309,7 @@ async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<
     const later = new Set(o.parts.filter((p) => !parts.includes(p)).flatMap((p) => p.rules ?? []));
     const files = git(wt.dir, ['ls-files']).out.split('\n').filter((f) => f && TEST_FILE.test(f));
     const untested = rulesWithoutTest(rulesIn(wt.dir).filter((r) => !later.has(r.id)), passedNames(wt.dir, gates(), runs, files));
-    const paused = results.some((r) => !r.ok && cp.tasks[r.id] !== undefined && !!checkpointOf(o.store, 'task', cp.tasks[r.id]));
+    const paused = results.some((r) => r.state === 'bilgisayar' || (!r.ok && cp.tasks[r.id] !== undefined && !!checkpointOf(o.store, 'task', cp.tasks[r.id])));
     const ok = results.every((r) => r.ok) && !untested.length;
     if (ok && joined) {
       const order: Risk[] = ['low', 'medium', 'high'];
@@ -334,7 +346,7 @@ function writeTeamReport(repo: string, id: number, parts: PartResult[], stuck: T
     ...(decisions.length ? ['', '## Yazanların verdiği kararlar (uygunsa docs/proofmill/kararlar.md dosyasına ekle)', ...decisions] : []),
     '',
     `Harcama: ${k(sum('input') - sum('cached'))} yeni giriş, ${k(sum('cached'))} önbellekten, ${k(sum('output'))} çıkış`,
-    ...(paused ? ['', `Sınır yüzünden duranlar: devam --repo "${repo}" --ekip ${id}`] : []),
+    ...(paused ? ['', `Sınır ya da bilgisayar yüzünden duranlar: devam --repo "${repo}" --ekip ${id}`] : []),
     ...(left.length ? ['', `Kalanlar düzelince: ekip --repo "${repo}" --base ${branch ?? 'HEAD'} --only ${left.map((p) => p.id).join(',')}`] : []),
   ].join('\n')}\n`);
   return file;

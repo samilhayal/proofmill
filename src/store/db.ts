@@ -131,8 +131,10 @@ export class Store {
     const cols = this.db.prepare('PRAGMA table_info(calls)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'status')) this.db.exec("ALTER TABLE calls ADD COLUMN status TEXT NOT NULL DEFAULT 'done'");
     if (!cols.some((c) => c.name === 'cached_input_tokens')) this.db.exec('ALTER TABLE calls ADD COLUMN cached_input_tokens INTEGER');
+    if (!cols.some((c) => c.name === 'ran_model')) this.db.exec('ALTER TABLE calls ADD COLUMN ran_model TEXT');
     const findingCols = (this.db.prepare('PRAGMA table_info(findings)').all() as { name: string }[]).map((c) => c.name);
     if (!findingCols.includes('fixed_state')) this.db.exec('ALTER TABLE findings ADD COLUMN fixed_state TEXT');
+    if (!findingCols.includes('sorted')) this.db.exec('ALTER TABLE findings ADD COLUMN sorted TEXT'); // what `kalan` decided (engine/leftover.ts)
     this.db.exec('PRAGMA busy_timeout = 5000;');
   }
 
@@ -233,13 +235,13 @@ export class Store {
     return Number(res.lastInsertRowid);
   }
 
-  completeCall(id: number, r: { cachedInputTokens?: number } & Pick<CallRecord, 'ok' | 'inputTokens' | 'outputTokens' | 'estimated' | 'durationMs' | 'timedOut' | 'rateLimited' | 'error'>): void {
+  completeCall(id: number, r: { cachedInputTokens?: number; ranModel?: string } & Pick<CallRecord, 'ok' | 'inputTokens' | 'outputTokens' | 'estimated' | 'durationMs' | 'timedOut' | 'rateLimited' | 'error'>): void {
     this.db
       .prepare(
         `UPDATE calls SET ok = ?, input_tokens = ?, cached_input_tokens = ?, output_tokens = ?, estimated = ?, duration_ms = ?, timed_out = ?,
-           rate_limited = ?, error = ?, status = 'done' WHERE id = ?`,
+           rate_limited = ?, error = ?, ran_model = ?, status = 'done' WHERE id = ?`,
       )
-      .run(r.ok ? 1 : 0, r.inputTokens ?? null, r.cachedInputTokens ?? null, r.outputTokens ?? null, r.estimated ? 1 : 0, r.durationMs, r.timedOut ? 1 : 0, r.rateLimited ? 1 : 0, r.error ?? null, id);
+      .run(r.ok ? 1 : 0, r.inputTokens ?? null, r.cachedInputTokens ?? null, r.outputTokens ?? null, r.estimated ? 1 : 0, r.durationMs, r.timedOut ? 1 : 0, r.rateLimited ? 1 : 0, r.error ?? null, r.ranModel ?? null, id);
   }
 
   /** Tokens of each finished call of a task, in order; cached input kept apart. */

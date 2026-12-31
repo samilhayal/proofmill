@@ -35,6 +35,8 @@ export interface Answers {
   ban?: string[];
   /** "model" or "model:effort": nothing stronger works without the owner's yes. */
   ceiling?: string;
+  /** Job → a model over the limits that the owner chose for that job alone, on the page and after a warning. */
+  allow?: Record<string, string>;
   /** Who takes over when the first choice is full, in order: "family" or "family:model". */
   backup?: string[];
 }

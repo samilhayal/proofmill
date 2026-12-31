@@ -45,6 +45,7 @@ import { readSettings, settingsPath } from '../setup/settings.ts';
 import { testsFirst } from './stages/tests-first.ts';
 import { beat, claimCheckpoint, dropCheckpoint, openCheckpoint, saveCheckpoint, STAGES, type Stage, type TaskCheckpoint } from './checkpoint.ts';
 import { decisionsCut, decisionsSection, pickRules, withRules } from './rules.ts';
+import { leftoverRules } from './leftover.ts';
 import { loadHidden } from '../tests/hidden.ts';
 import { makeGit, publishBranch, TaskRun, type Checked } from './task-run.ts';
 import { TaskError, type TaskOptions, type TaskReport } from './task-types.ts';
@@ -231,7 +232,7 @@ async function work(t: TaskRun, cp: TaskCheckpoint, resumed?: string): Promise<T
     opened = true;
     t.dir = t.wt.dir;
     linkNodeModules(t.wt);
-    t.rules = pickRules(t.dir, o.rules ?? []);
+    t.rules = pickRules(t.dir, o.rules ?? [], () => leftoverRules(store));
     t.o = { ...o, request: withRules(request, t.rules) };
     t.decisions = decisionsSection(t.dir);
     const cut = decisionsCut(t.dir);
@@ -243,7 +244,13 @@ async function work(t: TaskRun, cp: TaskCheckpoint, resumed?: string): Promise<T
     t.runner = `${testGate.cmd} ${(testGate.args ?? []).join(' ')}`.trim();
 
     // ── Baseline ──
-    for (const g of t.gates) t.baseRuns.set(g.name, runGate(t.dir, g, { store, taskId }));
+    for (const g of t.gates) {
+      let r = runGate(t.dir, g, { store, taskId });
+      if (r.fault) r = runGate(t.dir, g, { store, taskId });
+      // Tests or a robot that could not even start measure nothing: said before anything is paid for.
+      if (r.fault && ((g.kind === 'test' && !r.tests) || (g.kind === 'play' && /the robot could not play/.test(r.output ?? '')))) throw t.computer(g, r.fault);
+      t.baseRuns.set(g.name, r);
+    }
     t.baseline = baselineOf(t.baseRuns.get(testGate.name)!);
     t.log('baseline', true, `test: ${t.baseline.ok ? 'green' : `red (${t.baseline.failedNames?.length ?? "?"} failing before the task)`}`);
     const oldRed = t.gates.filter((g) => g !== testGate && !t.baseRuns.get(g.name)?.ok).map((g) => g.name);
