@@ -158,7 +158,17 @@ export class TaskRun {
     return r;
   }
 
-  /** Lines "DECISION: ..." of a producer's report, for the parts that come later. */
+  /** The same work, one step stronger, when the owner's table has such a step. */
+  stepUp(step: string): void {
+    const from = this.producer;
+    const up = this.dispatcher.stronger?.(from);
+    if (!up) return;
+    if (up.model !== from.model || up.agentId !== from.agentId) this.session = undefined;
+    this.producer = up;
+    this.log(step, true, `${from.model}${from.effort ? ` ${from.effort}` : ''} did not pass; ${up.model}${up.effort ? ` ${up.effort}` : ''} goes on`);
+  }
+
+  /** Lines "DECISION: ... of a producer's report, for the parts that come later. */
   noteDecisions(text: string): void {
     const said = [...text.matchAll(/^\W*DECISION:\s*(.+)$/gm)].map((m) => redactSecrets(m[1]).text.replace(/[<>]/g, '').trim().slice(0, 200)).filter(Boolean);
     const all = [...new Set([...(this.report.decisions ?? []), ...said])].slice(0, 5);

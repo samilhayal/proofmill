@@ -16,8 +16,8 @@ This README is written so that an AI agent seeing the repository for the first t
 |---|---|
 | What it is for, the algorithm and its formulas | this file |
 | Install and commands | this file |
-| The whole workflow from idea to delivery (instructions the agent follows, Turkish) | [skill/SKILL.md](skill/SKILL.md) |
-| Why it is built this way: eight short decisions | [docs/adr](docs/adr/README.md) |
+| The whole workflow from idea to delivery (instructions the agent follows, Turkish) | [skill/SKILL.md](skill/SKILL.md); parts needed only at times in [skill/detay](skill/detay) |
+| Why it is built this way: ten short decisions | [docs/adr](docs/adr/README.md) |
 | Engine design and known limits (Turkish) | [DESIGN.md](DESIGN.md) |
 | Measurements (Turkish) | [bench/RESULTS.md](bench/RESULTS.md) |
 
@@ -35,6 +35,8 @@ and it fills gaps in a vague request by guessing. Proofmill has a mechanism for 
 | Models agree with each other too easily | There is no voting: a serious claim changes the code only through a failing test |
 | Parts of one app drift apart | A short file of shared names and decisions goes to every worker |
 | An interrupted run is paid for twice | Every finished stage is saved; `continue` goes on from there |
+| "Finished" means a first try | `ready` measures it: every screen size and state, accessibility, icon, privacy page. Then two models score it, and what is under 8 is worked on |
+| Screens look like a template | Research looks at real screens of apps that rise now; the user picks one of three directions, shown as real screens |
 | Token use runs away | Every task has a call budget and a token cap; a repeated failure buys at most one more round |
 
 It suits work where mistakes are expensive: accounts, payments, stored data. It is too heavy for a quick single-screen
@@ -137,15 +139,16 @@ In `quick` mode `N` is 4. `T` counts new input and output in full and a cached t
 **What the owner ruled out.** Banned models and everything above the ceiling are taken out of every list before a model is picked, for setup and for each
 project, also in a settings file edited by hand. A model the factory does not know counts as strong, so it waits for the owner's yes.
 
-**Which model?** Every job has an ordered list (`config/models.json`): the everyday model first, the stronger one after a
-failure. Only for jobs where the options are about equally good (small code, research, plan checks) does usage change the order:
+**Which model?** Every job has an ordered list (`config/models.json`): clearly described code starts on the everyday model with little thinking and
+goes one step up as soon as its work fails a check; plain facts and pictures go to a light model; money, sign-in and data start strong. A first choice that failed
+half of its last goes at a job (at least 4, within 30 days) is put behind the next step. Only for jobs where the options are about equally good (small code, research, plan checks) does usage change the order:
 
 ```
 load(family) = tokens in the last 7 days / weight        weight: save 10 · normal 30 · plenty 60, or your own number
 ```
 
 The family with the lowest load goes first; `save` always goes last. With several Codex accounts, one that has reached 95% of
-its 5-hour window or 98% of its weekly window is skipped, and the emptiest of the rest is used.
+its 5-hour window or 98% of its weekly window is skipped, and the emptiest of the rest is used. Claude and Gemini accounts are read the same way, from what their own tools report.
 
 **Shortcut for small work.** With `--size S` at low risk, model review is skipped if the change really is at most 2 files and
 80 lines. Tests and the final check are never skipped.
@@ -223,7 +226,7 @@ After setup the user types `proofmill: ` followed by their idea in the chat (`fa
 [skill/SKILL.md](skill/SKILL.md). If the skill is not installed, read that file and follow it; `{{home}}` in it is the full path of this repository.
 
 The flow: questions → research → idea debate → one-page agreement (the user's last approval) → plan → plan check →
-parts (tests, code, review) → robot user → delivery.
+design direction → parts (tests, code, review) → robot user → finished-product check → scores → delivery.
 
 ### A new web app
 
@@ -249,7 +252,35 @@ Before `plan-check`, fill in these files and commit them; tasks read them from t
 
 Name the rules a task must meet with `--rules K1,K2`. The task is refused if they are not in the plan.
 Workers cannot change the plan or the decisions; a decision they had to make is listed in the report, and you add it if it fits.
-In an existing project, skip `new` and start with `gates --repo <dir> --check`, then `--save`. Tasks do not run in a project without a test command.
+
+### An app that already exists
+
+```
+node src/cli.ts adopt --repo <dir>            what can be checked today, what is missing, where a change is risky
+node src/cli.ts adopt --repo <dir> --save     also writes the agreement and design files that are not there
+node src/cli.ts gates --repo <dir> --check    then --save
+```
+
+`adopt` runs the project's own checks once and changes no existing file. Its design file says the look stays as it is. Tasks do not run in a project without a test command: write a few tests of today's
+behaviour first. If it is not clear what to work on, `play`, `ready` and `score` measure the app as it is, and their findings are the list. After that everything below works as in a new app.
+
+### Is it finished?
+
+`ready` calls no model. It counts what the engine measured or a robot flow proved, never what a model says: all checks, a passing test for every rule, four screen
+sizes, names for screen readers, touch targets, time to the first picture, few words per screen, and the screens for first launch, empty, waiting, error and offline. The
+last five need robot flows with fixed names (`durum-ilk-acilis`, `durum-bos`, `durum-yukleniyor`, `durum-hata`, `durum-cevrimdisi`); a flow makes the state itself with
+`{"net": "slow" | "fail" | "offline"}`. Then icon, page or app identity, a privacy page, and store pictures for a phone app. Network and empty states, store and privacy can be left out with a written reason.
+
+`score` asks two models, apart, for design, technology, code, speed, security, the hook (first half minute) and coming back (retention). They argue once; **the lower score counts**. An
+area with something measured as missing cannot reach 8. Under 8 each score names the work that lifts it, and after that only those areas are scored again. A score is an opinion, and coming back is a guess until there are real users.
+
+### While you sleep
+
+`night --repo <dir> --hours 9` runs the parts, the whole-app check, the scores and the delivery. The engine waits by itself; no model is awake meanwhile. One is woken by an event only: a part is
+stuck, the whole lacks something or scores under 8, or nothing moved for three hours. It reads one short page and chooses from a few moves; what it cannot settle goes to a stronger one, what only the owner
+may decide waits for the morning. When every account is full it sleeps until the first one opens. In the morning there is one page: `.proofmill/gece/sabah.md`. Workers write the code then, never the chat. The computer must stay on.
+
+`panel --repo <dir> --open` shows the same work live: parts, who does what, accounts, scores, events. It only reads, and only this computer can open it. With `--phone` your phone can too, from anywhere: Tailscale has to run on both under one account, and no other device gets in.
 
 ### When the chat writes the code
 
@@ -322,7 +353,10 @@ All of them run as `node src/cli.ts <command>`.
 | `doctor [--permission]` | Tries the accounts; `--permission` may open an administrator prompt on Windows | no |
 | `new DIR --title "Name"` | Creates a web starter with tests and the robot user | no |
 | `gates --repo D [--check] [--save]` | Shows the project's checks, runs them, fixes them in `proofmill.gates.json` | no |
-| `research --repo D --kind idea\|plan\|design\|bug "question"` | Web research with sources | yes |
+| `adopt` (`devral`) `--repo D [--save]` | Brings an existing app under the same checks | no |
+| `trends` (`trend`) `[--genre oyun] [--like "words"]` | What rises now in the App Store, on Product Hunt, GitHub and Hacker News, saved daily; with `--like` also screens of similar apps | no |
+| `research --repo D --kind idea\|plan\|design\|bug\|facts [--like "words"] [--genre oyun] "question"` | Web research with sources. Idea and design: two models apart; design looks at real screens, needs `--like` | yes |
+| `directions` (`yonler`) `--repo D` | Opens the design directions in `docs/proofmill/yonler/*.html` on a phone and takes their pictures | no |
 | `idea --repo D [--research F] [--mine F] "idea"` | Models write the idea blind, then argue | yes |
 | `plan-check --repo D [--plan F] [--answers F]` | Checks the plan; `--answers` is your reply to its findings | yes |
 | `run quick\|feature\|debug --repo D [--base REF] [--risk low\|medium\|high] [--size S\|M\|L] [--rules K1,K2] [--ui] [--by chat\|worker] "request"` | Takes one task from start to finish | yes |
@@ -332,6 +366,10 @@ All of them run as `node src/cli.ts <command>`.
 | `models` (`modeller`) `--repo D [--save] ["choices"]` | Shows or sets the models of one project | no |
 | `make` (`uret`) `--repo D --kind image\|text (--out F "request" \| --list F) [--ref a.png]` | Pictures or texts by the model chosen for them | yes |
 | `check` (`kontrol`) `--repo D [--base REF]` | After a small change: checks and robot before and now, screens side by side | no |
+| `ready` (`tam`) `--repo D` | Is it a finished product? | no |
+| `score` (`puan`) `--repo D [--again]` | Two models score the finished app and say what lifts it to 8 | yes |
+| `night` (`gece`) `--repo D [--parts F] [--base REF] [--hours N]` | Runs unattended to the finished product | yes |
+| `panel --repo D [--port N] [--open] [--phone]` | A page that shows how far the work is, here or on your phone | no |
 | `look --repo D [--shots DIR] [--producer FAMILY]` | Compares the screenshots with the plan; run `play` first | yes |
 | `continue` (`devam`) `--repo D [--task N\|--team N] [--by chat\|worker]` | Continues interrupted work after its last finished stage | yes |
 | `rules` (`kurallar`) `--repo D` | Runs the tests and the robot, then shows which rules of the plan have a passing test | no |
@@ -399,6 +437,7 @@ Both run on every push, on Linux and Windows. The tests never call a real model.
 | `src/router/`, `config/models.json` | Which model does which job, budgets |
 | `src/agents/` | Adapters for `claude`, `codex` and `agy` |
 | `src/gates/`, `src/play/`, `src/review/`, `src/tests/` | Checks, robot user, findings, test lock and hidden tests |
+| `src/trend/`, `src/panel/` | Daily lists of what rises; the local progress page |
 | `src/security/`, `src/worktree/` | Removing secrets, separate working copies |
 | `templates/web/` | The starter used by `new` |
 

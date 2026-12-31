@@ -35,7 +35,7 @@ function methodNotes(t: TaskRun): SelectedSkill[] {
 
 function designRules(t: TaskRun): string {
   const file = path.join(t.dir, DESIGN_FILE);
-  return t.o.ui && existsSync(file) ? P.section('design_rules', readFileSync(file, 'utf8').slice(0, DESIGN_MAX_CHARS)) : '';
+  return t.o.ui ? P.section('design_rules', [P.SCREEN_RULES, existsSync(file) ? readFileSync(file, 'utf8').slice(0, DESIGN_MAX_CHARS) : ''].filter(Boolean).join('\n\n')) : '';
 }
 
 /** The robot user's flows: the texts on the screen must match them, and they are locked. */
@@ -157,9 +157,11 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
     t.ask(...c.asks);
     t.log(step, c.ok, c.ok ? 'every check passes against the baseline' : `${c.failures.length} check(s) failed: ${c.failures[0].split('\n')[0]}; the worker said: ${said(r.result.text) || '(nothing)'}`);
     if (c.ok) {
+      if (round === 0) t.dispatcher.tried?.(t.producer, true);
       t.head = t.commit('proofmill: produce');
       return { produced: c };
     }
+    if (round === 0) t.dispatcher.tried?.(t.producer, false);
     noteFailures(t.store, t.taskId, t.testsCommit, c.failures);
     // The same failure twice in a row means another round will not help: either the test or
     // the request is wrong, or the producer cannot do it. Only the owner can tell which.
@@ -167,6 +169,8 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
     // followed by a different one is not mistaken for a repeat.
     const signature = c.failures.map((f) => f.replace(/\d+(\.\d+)?\s*m?s\b|duration_ms[^\n]*/g, '').trim()).sort().join('\n|\n');
     const repeated = signature === lastFailure || (diff === lastDiff && !verdict);
+    // Little thinking was not enough: more at once. Anything else goes one step up only for its last round.
+    if (t.producer.effort === 'low' || round + 2 >= maxRounds) t.stepUp(step);
     // Out of rounds with a new failure each time: the plan may be the reason then too.
     if (repeated || round + 1 === maxRounds) {
       const answer = askedPlan ? undefined : await askThePlan(t, c.failures);

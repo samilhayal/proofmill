@@ -135,15 +135,17 @@ export async function runAgent(adapter: AgentAdapter, call: AgentCall): Promise<
 
 /** Turns a raw process run into a checked result. Exported for tests with fake runs. */
 export function finish(adapter: AgentAdapter, call: AgentCall, run: RawRun): AgentResult {
+  const limits = adapter.limitsIn?.(run.stdout);
   const base = {
     agentId: adapter.id,
     durationMs: run.durationMs,
     exitCode: run.exitCode,
     timedOut: run.timedOut,
     // Only a failed call can be rate limited; answer text that mentions quotas must not count.
-    rateLimited: (run.timedOut || run.exitCode !== 0) && looksRateLimited(run.stderr, run.stdout),
+    rateLimited: (run.timedOut || run.exitCode !== 0) && looksRateLimited(run.stderr, adapter.failureText?.(run.stdout) ?? run.stdout),
     rawStdout: run.stdout.slice(-MAX_RAW),
     rawStderr: run.stderr.slice(-MAX_RAW),
+    ...(limits ? { limits } : {}),
   };
   if (run.timedOut) {
     return { ...base, ok: false, output: undefined, text: '', usage: { estimated: true }, error: `timed out after ${call.timeoutMs} ms` };

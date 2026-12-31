@@ -21,7 +21,7 @@ const rungs = (p: Policy, role: string) => p.roles[role]?.use.map((r) => `${r.ag
 const said = (line: string, find = MACHINE) => propose(find, change(find, {}, line));
 
 test('levels: known models are placed; one nobody placed counts as strong', () => {
-  assert.deepEqual(['haiku', 'gpt-6.1-terra', 'sonnet', 'gpt-6.2-sol', 'gemini-helium-medium', 'opus', 'gpt-6.3-astra', 'gemini-4-neon-medium', 'gpt-9-nova'].map(levelOf), [0, 0, 1, 1, 1, 2, 2, 2, 2]);
+  assert.deepEqual(['haiku', 'gpt-6.1-terra', 'gpt-6-luna', 'sonnet', 'gpt-6.2-sol', 'gemini-helium-medium', 'opus', 'gpt-6.3-astra', 'gemini-4-neon-medium', 'gpt-9-nova'].map(levelOf), [0, 0, 0, 1, 1, 1, 2, 2, 2, 2]);
   assert.deepEqual(['gemini-4-neon-low', 'gpt-9-nova-low', 'gemini-helium-low'].map(levelOf), [2, 2, 0], 'low effort does not make a strong model light');
   assert.match(refusal({ ceiling: 'sonnet:medium' }, { model: 'sonnet' })!, /belirsiz efor/, 'without an effort nobody knows what would run');
   assert.deepEqual([looser('opus', 'sonnet'), looser('sonnet', 'sonnet:medium'), looser(undefined, 'sonnet'), looser('sonnet:low', 'sonnet:medium'), looser('opus', undefined)], [true, true, true, false, false]);
@@ -48,7 +48,7 @@ test('a banned model and anything above the ceiling is in no job, also not as a 
   assert.throws(() => propose([CLAUDE, { ...CODEX, models: ['gpt-6.3-astra'] }], { ban: ['astra'] }), /GPT: bütün modelleri yasak/);
   // A ban outlives the model: a machine that no longer lists it can still be set up.
   assert.deepEqual(propose([CLAUDE], { ban: ['astra'] }).answers.ban, ['astra']);
-  assert.deepEqual(rungs(said('sinir=haiku yedek=claude:haiku', [CLAUDE, CODEX]).policy, 'produce_medium'), ['codex gpt-6.1-terra medium', 'claude haiku medium'], 'a backup keeps its account when its family has no everyday model left');
+  assert.deepEqual(rungs(said('sinir=haiku yedek=claude:haiku', [CLAUDE, CODEX]).policy, 'produce_medium'), ['codex gpt-6.1-terra low', 'claude haiku medium', 'codex gpt-6.1-terra medium'], 'a backup keeps its account when its family has no everyday model left');
   const a = change(MACHINE, { ban: ['astra', 'opus'], ceiling: 'sonnet' }, 'ban=-opus ceiling=none');
   assert.deepEqual([a.ban, a.ceiling], [['astra'], undefined]);
 });
@@ -56,7 +56,7 @@ test('a banned model and anything above the ceiling is in no job, also not as a 
 test('critical work, backups, texts and pictures go to the model that was chosen', () => {
   const s = said('kritik=claude:opus yedek=gemini,claude metin=claude');
   assert.equal(rungs(s.policy, 'produce_high')![0], 'claude opus medium');
-  assert.equal(rungs(s.policy, 'produce_medium')![0], 'codex gpt-6.2-sol medium');
+  assert.equal(rungs(s.policy, 'produce_medium')![0], 'codex gpt-6.2-sol low');
   assert.match(rungs(s.policy, 'produce_medium')![1], /^agy/, 'the first backup comes right after the first choice');
   assert.match(rungs(s.policy, 'acceptance_tests')!.slice(1, 3).join(), /^agy.*,claude/);
   assert.deepEqual([writerFor(s, 'high'), writerFor(s, 'medium')], ['isci', 'sohbet'], 'a model named for critical work writes it itself');

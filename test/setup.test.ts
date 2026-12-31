@@ -20,6 +20,7 @@ import { Ledger } from '../src/store/ledger.ts';
 
 const rungs = (p: Policy, role: string) => p.roles[role]?.use.map((r) => `${r.agent} ${r.model}${r.effort ? ` ${r.effort}` : ''}`);
 const SOL = 'pool:gpt gpt-6.2-sol medium';
+const SOL_LOW = 'pool:gpt gpt-6.2-sol low';
 const HELIUM = 'agy gemini-helium-medium';
 const SONNET = 'claude sonnet medium';
 
@@ -33,18 +34,21 @@ test('lists: codex hides internal models and keeps its order; agy keeps only Gem
 test('three families: the everyday model first, the strong one only for hard work, Opus never first, high never first', () => {
   const p = propose(MACHINE, { use: ALL }).policy;
   assert.deepEqual(p.pools, { gpt: { accounts: ['codex', 'codex-ek'], cooldownHours: 5 } });
-  assert.deepEqual(rungs(p, 'produce_low')!.slice(0, 2), [SOL, HELIUM]);
-  assert.deepEqual(rungs(p, 'produce_medium')!.slice(0, 2), [SOL, 'pool:gpt gpt-6.3-astra medium']);
+  assert.deepEqual(rungs(p, 'produce_low')!.slice(0, 3), [SOL_LOW, SOL, HELIUM]);
+  assert.deepEqual(rungs(p, 'produce_medium')!.slice(0, 3), [SOL_LOW, SOL, 'pool:gpt gpt-6.3-astra medium']);
   assert.deepEqual(rungs(p, 'produce_high')!.slice(0, 2), ['pool:gpt gpt-6.3-astra medium', 'pool:gpt gpt-6.3-astra high']);
   assert.deepEqual(rungs(p, 'acceptance_tests')!.slice(0, 2), [SOL, HELIUM]);
   assert.deepEqual(rungs(p, 'review_of_gpt'), [SONNET, HELIUM]);
   assert.deepEqual(rungs(p, 'review_of_claude')!.slice(0, 2), [SOL, 'pool:gpt gpt-6.2-sol high']);
   assert.deepEqual(rungs(p, 'review_security'), [SONNET, SOL, HELIUM]);
   assert.deepEqual([rungs(p, 'idea_gpt'), rungs(p, 'idea_gemini'), rungs(p, 'idea_claude')], [[SOL], [HELIUM], undefined]);
-  assert.ok(rungs(p, 'research')!.every((r) => !r.startsWith('agy')), 'Gemini has no web search here');
+  assert.deepEqual([rungs(p, 'research')![0], rungs(p, 'research_second')![0]], [SOL, HELIUM], 'two families look into the same question');
+  assert.equal(rungs(p, 'research_quick')![0], 'pool:gpt gpt-6.1-terra low', 'plain facts need no more');
+  assert.equal(rungs(p, 'image')![0], 'pool:gpt gpt-6.1-terra low');
+  assert.equal(rungs(p, 'watch')![0], SONNET);
   for (const [name, role] of Object.entries(p.roles)) {
     assert.notEqual(role.use[0].effort, 'high', name);
-    assert.doesNotMatch(role.use[0].model, /opus/i, name);
+    if (name !== 'watch_hard') assert.doesNotMatch(role.use[0].model, /opus/i, name);
   }
 });
 
@@ -78,7 +82,7 @@ test('second eye: a third family first, then another model of the judge, never t
 test('a second codex account is never used unasked; a signed-out or unknown one is refused', () => {
   const s = propose(MACHINE);
   assert.deepEqual(s.accounts.map((a) => a.id), ['claude', 'codex', 'agy']);
-  assert.deepEqual(rungs(s.policy, 'produce_low')![0], 'codex gpt-6.2-sol medium');
+  assert.deepEqual(rungs(s.policy, 'produce_low')![0], 'codex gpt-6.2-sol low');
   assert.throws(() => propose([{ ...CODEX, signedIn: false }, CLAUDE], { use: ['codex'] }), /giriş yapılmamış/);
   assert.throws(() => propose(MACHINE, { use: ['baska'] }), /bu bilgisayarda yok/);
   assert.throws(() => propose([{ ...CLAUDE, signedIn: false }]), SettingsError);
@@ -86,7 +90,7 @@ test('a second codex account is never used unasked; a signed-out or unknown one 
 
 test('two accounts of a family only get models both of them list', () => {
   const s = propose([CLAUDE, CODEX, { ...EK, models: ['gpt-6.1-sol', 'gpt-6.1-terra'] }], { use: ['claude', 'codex', 'codex-ek'] });
-  assert.equal(rungs(s.policy, 'produce_low')![0], 'pool:gpt gpt-6.1-sol medium');
+  assert.equal(rungs(s.policy, 'produce_low')![0], 'pool:gpt gpt-6.1-sol low');
 });
 
 test('koru goes last everywhere; caps follow the level', () => {
@@ -106,7 +110,7 @@ test('a job given by hand goes to that family, but nobody checks their own work'
   assert.match(row('denetim').who, /^GPT/, 'Claude writes the code here');
   assert.match(row('denetim').warn!, /kimse kendini denetlemez/);
   assert.equal(rungs(propose(MACHINE, { set: { test: 'gpt:gpt-6.1-terra' } }).policy, 'acceptance_tests')![0], 'codex gpt-6.1-terra medium');
-  for (const [set, why] of [[{ ekran: 'gemini' }, /yapamaz/], [{ tset: 'gpt' }, /iş yok/], [{ test: 'gpt:olmayan' }, /bu hesapta yok/], [{ test: 'gpt*2' }, /yalnız kod ve fikir/], [{ kod: 'claude*9' }, /aynı anda 1-5/], [{ test: 'gpt+gemini' }, /tek model seç/]] as const) {
+  for (const [set, why] of [[{ gorsel: 'claude' }, /yapamaz/], [{ tset: 'gpt' }, /iş yok/], [{ test: 'gpt:olmayan' }, /bu hesapta yok/], [{ test: 'gpt*2' }, /yalnız kod ve fikir/], [{ kod: 'claude*9' }, /aynı anda 1-5/], [{ test: 'gpt+gemini' }, /tek model seç/]] as const) {
     assert.throws(() => propose(MACHINE, { set }), why);
   }
 });
@@ -115,7 +119,7 @@ test('one membership: its models share the jobs, judging on the strong one, and 
   const alone = propose([CLAUDE]);
   const row = (id: string, s = alone) => jobTable(s).find((r) => r.id === id)!;
   assert.equal(alone.policy.oneFamily, true);
-  assert.equal(rungs(alone.policy, 'produce_medium')![0], SONNET);
+  assert.deepEqual(rungs(alone.policy, 'produce_medium')!.slice(0, 2), ['claude sonnet low', SONNET]);
   assert.equal(rungs(alone.policy, 'review_of_claude')![0], 'claude opus medium');
   assert.equal(rungs(alone.policy, 'review_security')![0], SONNET, 'two models miss different things');
   assert.deepEqual(Object.keys(alone.policy.roles).filter((r) => r.startsWith('idea_')), ['idea_claude-1', 'idea_claude-2', 'idea_claude-3']);
@@ -123,8 +127,8 @@ test('one membership: its models share the jobs, judging on the strong one, and 
   assert.ok(jobTable(alone).every((r) => r.who !== 'kimse'), 'every job has somebody');
 
   const opus = propose([CLAUDE], change([CLAUDE], {}, 'kod=claude:opus*3'));
-  assert.deepEqual([opus.writer, opus.parallel, rungs(opus.policy, 'produce_low')![0]], ['isci', 3, 'claude opus medium']);
-  assert.match(row('kod', opus).backup!, /aynı anda 3 işçi: Claude · opus · medium; sınır dolarsa Claude · sonnet/);
+  assert.deepEqual([opus.writer, opus.parallel, rungs(opus.policy, 'produce_low')![0]], ['isci', 3, 'claude opus low']);
+  assert.match(row('kod', opus).backup!, /aynı anda 3 işçi: Claude · opus · low; sınır dolarsa Claude · sonnet/);
 
   for (const only of [[CODEX], [AGY]]) assert.ok(propose(only).policy.oneFamily);
 });

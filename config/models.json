@@ -1,6 +1,7 @@
 {
   "_note": "What the factory knows about models; the same for everybody. `proofmill setup` turns it into the owner's own policy (~/.proofmill/settings.json), using only the accounts that person has.",
   "_rules": [
+    "wish and solo: family.tier[.effort] and tier[.effort]; without an effort the work starts at medium. A low first choice is raised one step as soon as its work fails a check.",
     "families: patterns tried in order against the models an account really lists; the first match wins.",
     "roles.wish: best first, as family.tier or family.tier.high, when there is more than one family. A family that is missing here cannot do the job (no web search, no pictures).",
     "roles.solo: the tiers used when there is only one membership. Judging goes to the strong model in a fresh session; the security review goes to the other model, because two models miss different things.",
@@ -35,7 +36,7 @@
     "effort": "No public data on effort scaling. Medium first; high only as a one-step escalation after a failed medium attempt."
   },
   "levels": {
-    "light": ["haiku", "(helium|carbon).*-low$", "-terra$"],
+    "light": ["haiku", "(helium|carbon).*-low$", "-terra$", "-luna$"],
     "everyday": ["sonnet", "-sol$", "helium", "carbon"],
     "strong": ["opus", "-astra$", "neon"]
   },
@@ -46,7 +47,7 @@
       "strong": ["^opus$"]
     },
     "gpt": {
-      "light": ["-terra$", "-sol$"],
+      "light": ["^gpt-(?!5)[\\d.]+-luna$", "-terra$", "-luna$", "-sol$"],
       "everyday": ["-sol$"],
       "strong": ["-astra$"]
     },
@@ -58,15 +59,15 @@
   },
   "roles": {
     "produce_low": {
-      "wish": ["gpt.everyday", "gemini.everyday", "claude.everyday"],
-      "solo": ["everyday", "strong"],
+      "wish": ["gpt.everyday.low", "gpt.everyday", "gemini.everyday", "claude.everyday"],
+      "solo": ["everyday.low", "everyday", "strong"],
       "share": true,
-      "why": "small work; any everyday model is good enough"
+      "why": "small, clearly described work: little thinking first, more once a check fails"
     },
     "produce_medium": {
-      "wish": ["gpt.everyday", "gpt.strong", "claude.everyday", "gemini.strong"],
-      "solo": ["everyday", "strong"],
-      "why": "the stronger model only after the everyday one failed"
+      "wish": ["gpt.everyday.low", "gpt.everyday", "gpt.strong", "claude.everyday", "gemini.strong"],
+      "solo": ["everyday.low", "everyday", "strong"],
+      "why": "the plan and the tests already say what to build: little thinking first, then more, then the stronger model"
     },
     "produce_high": {
       "wish": ["gpt.strong", "gpt.strong.high", "claude.strong", "claude.strong.high", "gemini.strong"],
@@ -109,10 +110,29 @@
       "why": "blind review of the current changes (`proofmill review`)"
     },
     "research": {
-      "wish": ["gpt.everyday", "claude.everyday"],
+      "wish": ["gpt.everyday", "claude.everyday", "gemini.everyday"],
       "solo": ["everyday", "strong"],
-      "share": true,
-      "why": "web research; at most 20 searches or pages, kept 30 days"
+      "why": "research that decides something (idea, design, plan, bug); at most 20 searches or pages, kept 30 days"
+    },
+    "research_second": {
+      "wish": ["gemini.everyday", "claude.everyday", "gpt.everyday"],
+      "solo": ["strong", "everyday"],
+      "why": "looks into the same design or idea question on its own; another family than the first"
+    },
+    "research_quick": {
+      "wish": ["gpt.light.low", "claude.light.low", "gemini.light"],
+      "solo": ["light.low", "everyday.low"],
+      "why": "plain facts: a version, a price, a list"
+    },
+    "watch": {
+      "wish": ["claude.everyday", "gpt.everyday", "gemini.everyday"],
+      "solo": ["everyday"],
+      "why": "wakes up during unattended work only when something happened, reads a short status, decides what is next"
+    },
+    "watch_hard": {
+      "wish": ["claude.strong", "gpt.strong", "gemini.strong"],
+      "solo": ["strong"],
+      "why": "asked only when the watch cannot settle it"
     },
     "plan_check": {
       "wish": ["gpt.everyday", "gemini.everyday", "claude.everyday"],
@@ -121,13 +141,13 @@
       "why": "reads the plan with no memory of the talk"
     },
     "look": {
-      "wish": ["claude.everyday", "gpt.everyday"],
+      "wish": ["claude.everyday", "gpt.everyday", "gemini.everyday"],
       "solo": ["strong", "everyday"],
       "why": "judges screenshots against the plan; never the family that wrote the screens"
     },
     "image": {
-      "wish": ["gpt.light"],
-      "solo": ["light"],
+      "wish": ["gpt.light.low"],
+      "solo": ["light.low"],
       "why": "asks the account's own picture tool to draw; the model around it only passes the request on"
     },
     "text": {

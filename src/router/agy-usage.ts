@@ -2,6 +2,7 @@
 // <pool>\t<window>\t<percent>%\t<reset ISO time, optional>
 
 import { spawnSync } from 'node:child_process';
+import type { AccountLimits, LimitWindow } from '../agents/types.ts';
 import { resolveLauncher } from '../agents/resolve.ts';
 import { buildAgentEnv } from '../security/env.ts';
 
@@ -22,6 +23,18 @@ export function parseAgyUsage(text: string): QuotaWindow[] {
     out.push({ pool: cols[0], window: cols[1], remainingPct: Number(pct[1]), resetsAt: cols[3] || undefined });
   }
   return out;
+}
+
+/** The Gemini pool in the shape every account is compared in; a window without a reset time has not been used. */
+export function agyLimits(rows: QuotaWindow[]): AccountLimits | undefined {
+  const win = (name: RegExp, windowMinutes: number): LimitWindow | undefined => {
+    const r = rows.find((x) => /gemini/i.test(x.pool) && name.test(x.window));
+    if (!r) return undefined;
+    const at = r.resetsAt ? Date.parse(r.resetsAt) / 1000 : Date.now() / 1000 + windowMinutes * 60;
+    return Number.isFinite(at) ? { usedPercent: Math.round(100 - r.remainingPct), windowMinutes, resetsAt: at } : undefined;
+  };
+  const [primary, secondary] = [win(/five|5/i, 300), win(/week/i, 10_080)];
+  return primary || secondary ? { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) } : undefined;
 }
 
 export function readAgyUsage(): QuotaWindow[] {

@@ -81,6 +81,17 @@ export const PRODUCE = `Make the change described in <request>. Work only inside
   its files. <seen_before>, if there, lists mistakes that already cost a round here.
 - End with a short report: what changed (file list), what you ran, what is left.`;
 
+/** Goes with every piece of work that changes a screen. */
+export const SCREEN_RULES = `- This is a finished product, not a trial. Every state the user can meet has its own screen: first
+  launch, nothing there yet, waiting, went wrong (with a way on), offline.
+- Few words. Before you write one, ask whether an icon, a picture, a colour, a number or a movement
+  tells it. No explaining paragraphs, no text that repeats what the screen shows. Keep words for unclear
+  icons, money, deleting and consent. The robot counts the words on each screen.
+- Every icon-only control has a name for screen readers; touch targets are at least 44 px.
+- Motion has a reason (where something went, what succeeded), is short, and is calm or absent when the
+  user has turned motion off (prefers-reduced-motion).
+- It fits from a 360 px phone to a tablet.`;
+
 export const FIX = `The previous attempt did not pass the engine's checks. Fix only what <failures> shows.
 Same rules as before: tests and test settings stay as they are; no swallowed errors.
 If a failing test is itself wrong, do not bend the code to it; end with a line

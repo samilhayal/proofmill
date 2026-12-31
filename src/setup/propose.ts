@@ -31,7 +31,9 @@ export const JOBS: { id: string; label: string; roles: (role: string) => boolean
   { id: 'guvenlik', label: 'Güvenlik denetimi (riskli işte)', roles: (r) => r === 'review_security' },
   { id: 'ikinci', label: 'İkinci göz (plan, test, denetim)', roles: (r) => r === 'second_eye' },
   { id: 'fikir', label: 'Fikir tartışması', roles: (r) => r.startsWith('idea_') },
-  { id: 'arastirma', label: 'İnternet araştırması', roles: (r) => r === 'research' },
+  { id: 'arastirma', label: 'Fikir, tasarım ve plan araştırması', roles: (r) => r === 'research' || r === 'research_second' },
+  { id: 'bilgi', label: 'Basit bilgi arama (sürüm, fiyat, liste)', roles: (r) => r === 'research_quick' },
+  { id: 'bekci', label: 'Gece nöbeti (durum kontrolü)', roles: (r) => r === 'watch' },
   { id: 'plan', label: 'Plan denetimi', roles: (r) => r === 'plan_check' },
   { id: 'ekran', label: 'Ekran görüntüsü değerlendirme', roles: (r) => r === 'look' },
   { id: 'metin', label: 'Uygulamanın yazıları', roles: (r) => r === 'text' },
@@ -125,10 +127,10 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
     pools[family] = { accounts: ids, cooldownHours: 5 };
     return `pool:${family}`;
   };
-  const rung = (family: Family, tier: Tier, high = false): Rung | undefined => {
+  const rung = (family: Family, tier: Tier, own?: string): Rung | undefined => {
     const model = have.has(family) ? chooseModel(table.families[family][tier], have.get(family)!) : undefined;
     // Gemini's effort is part of the model's name.
-    return model ? { agent: agentOf(family), model, ...(family === 'gemini' ? {} : { effort: high ? 'high' : effort }) } : undefined;
+    return model ? { agent: agentOf(family), model, ...(family === 'gemini' ? {} : { effort: own ?? effort }) } : undefined;
   };
   // A backup that is no longer on this machine is passed over; it was checked when it was named.
   const backups = (a.backup ?? []).map((b) => b.split(':') as [Family, string?]).map(([family, model]) => ({ family, model })).filter((b) => have.has(b.family) && (!b.model || have.get(b.family)!.includes(b.model)));
@@ -143,9 +145,9 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
     // koru: the family goes last, or its strong model does when there is no other family.
     const place = ([f, tier]: [Family, Tier, string?]) => (picked?.family === f ? 0 : usage[f] === 'koru' ? (oneFamily && tier === 'everyday' ? 1 : 2) : 1);
     const use: Rung[] = [];
-    const ladder = wishes.sort((x, y) => place(x) - place(y)).map(([family, tier, high]) => rung(family, tier, high === 'high'));
+    const ladder = wishes.sort((x, y) => place(x) - place(y)).map(([family, tier, own]) => rung(family, tier, own));
     // A model named by hand goes first; the others stay behind it for when its limit is reached.
-    if (picked?.model && ladder[0]) ladder.unshift({ ...ladder[0], model: picked.model });
+    if (picked?.model && ladder[0]) ladder.unshift(...ladder.filter((x) => x?.agent === ladder[0]!.agent && x.model === ladder[0]!.model && x.effort !== 'high').map((x) => ({ ...x!, model: picked.model! })));
     const first = ladder.find((x) => x);
     const spare = backups.flatMap((b): Rung[] => {
       const mine = ladder.filter((x): x is Rung => !!x && x.agent === agentOf(b.family) && (!b.model || x.model === b.model));
@@ -311,13 +313,14 @@ export function jobTable(s: Settings, noCommands: string[] = []): JobRow[] {
         return second ? { id, label, who: name(second), ...(chosen && chosen !== familyOf(second.agentId) ? { warn: `${FAMILY_NAME[chosen]} seçildi ama işi yazan ya da ilk denetleyen o` } : {}) } : { id, label, who: 'yok', warn: 'başka model yok: plana, testlere ve koda tek model bakar' };
       }
       const [role, avoid] = id === 'test' ? ['acceptance_tests', writer] : id === 'denetim' ? [`review_of_${writer}`, writer]
-        : id === 'guvenlik' ? ['review_security', writer] : id === 'arastirma' ? ['research'] : id === 'plan' ? ['plan_check', s.chat] : ['look', writer];
+        : id === 'guvenlik' ? ['review_security', writer] : id === 'arastirma' ? ['research'] : id === 'bilgi' ? ['research_quick'] : id === 'bekci' ? ['watch'] : id === 'plan' ? ['plan_check', s.chat] : ['look', writer];
       const first = (id === 'guvenlik' ? eye(role) : undefined) ?? pick(role, avoid);
       if (!first) return { id, label, who: 'kimse', warn: 'bu işi yapabilecek model yok; bu adım çalışmaz' };
       const next = pick(role, avoid, first);
+      const also = id === 'arastirma' ? pick('research_second', familyOf(first.agentId), undefined, first.model) : undefined;
       const wanted = s.answers.set?.[id]?.split(':')[0] as Family | undefined;
       return {
-        id, label, who: name(first), ...(next ? { backup: `yedek: ${name(next)}` } : {}),
+        id, label, who: `${name(first)}${also ? ` + ${name(also)}` : ''}`, ...(next ? { backup: `yedek: ${name(next)}` } : {}),
         ...(wanted && wanted !== familyOf(first.agentId) ? { warn: `${FAMILY_NAME[wanted]} seçildi ama ${id === 'plan' ? 'planı' : 'kodu'} o yazıyor; başka aile varken kimse kendini denetlemez` } : {}),
       };
     });

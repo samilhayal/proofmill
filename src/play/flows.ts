@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { JsonSchema } from '../agents/types.ts';
 import { loadPlay, PLAY_FILE, type PlayConfig, type Step } from './play.ts';
 
-const DO = ['tap', 'type', 'press', 'expect', 'gone', 'reload', 'keeps', 'shot'] as const;
+const DO = ['tap', 'type', 'press', 'expect', 'gone', 'reload', 'keeps', 'shot', 'net'] as const;
 
 export interface NewFlow {
   name: string;
@@ -30,7 +30,11 @@ the code cannot change them; with the tests they decide what "works" means.
 - Steps: tap (target = the exact text on the button or link), type (target = the field's label, text =
   what is typed), press (target = a key such as "Enter"), expect / gone (target = text that must be / must
   not be on the screen), reload, keeps (target = CSS id such as "#total"; its text must survive a
-  reload), shot (target = a short name). Leave unused fields "".
+  reload), shot (target = a short name), net (target = "slow", "fail" or "offline": from then on what the
+  app asks for comes late, comes back as an error, or not at all; "ok" ends it). Leave unused fields "".
+- When the request makes a screen that can be empty, waits for data, can fail, or is what a new user meets
+  first, cover those states too, each in a flow with this name: "durum-ilk-acilis", "durum-bos",
+  "durum-yukleniyor", "durum-hata", "durum-cevrimdisi". Each says what the user can see and still do.
 - Use screen texts exactly as <request> and <plan> write them; where they name none, choose a plain one:
   the author must follow your flow. Each flow starts from a freshly opened, empty app.
 - Do not check anything random or time-dependent. Do not repeat a flow in <existing_flows>.`;

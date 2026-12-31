@@ -10,3 +10,5 @@ Only decisions that are hard to reverse, would surprise a reader and gave someth
 - [No large synthetic benchmark; the measure is a real app](0006-no-large-synthetic-benchmark.md)
 - [Delivery is chosen at the start, and the engine carries it out](0007-delivery-is-chosen-at-the-start.md)
 - [The owner chooses the models when development starts, and a ceiling holds everywhere](0008-the-owner-chooses-models-and-a-ceiling.md)
+- [Nobody watches while nothing happens](0009-events-wake-a-model.md)
+- [Finished is measured; how good it is, two models argue](0010-finished-is-measured-quality-is-argued.md)

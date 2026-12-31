@@ -159,3 +159,17 @@ test('the play file is checked, locked and becomes a gate', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('too many words on one screen are a problem, and places made for reading are not counted', { skip }, async () => {
+  const long = Array.from({ length: 30 }, (_, i) => `kelime${i}`).join(' ');
+  const r = await site(`<h1>Merhaba</h1><p>${long}</p><article>${long}</article>`, { words: { max: 20, allow: ['article'] } });
+  assert.match(r.problems.join('\n'), /too much to read: 31 words/);
+  assert.deepEqual((await site(`<h1>Merhaba</h1><article>${long}</article>`, { words: { max: 20, allow: ['article'] } })).problems, []);
+});
+
+test('a flow can make the network slow, failing or absent, and what the app does then is what counts', { skip }, async () => {
+  const app = (bad: string) => `<h1>Merhaba</h1><button onclick="p.textContent='Bekle';fetch('/index.html').then(r=>{if(!r.ok)throw 0;p.textContent='Geldi'})${bad}">Getir</button><p id=p>Boş</p>`;
+  const flows = ['slow', 'fail', 'offline'].map((net) => ({ name: net, steps: [{ net }, { tap: 'Getir' }, { expect: net === 'slow' ? 'Bekle' : 'Olmadı' }] })) as PlayConfig['flows'];
+  assert.deepEqual((await site(app(".catch(()=>p.textContent='Olmadı')"), { flows })).problems, []);
+  assert.match((await site(app(''), { flows: flows.slice(1, 2) })).problems.join('\n'), /fail/);
+});

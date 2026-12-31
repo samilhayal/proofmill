@@ -59,6 +59,7 @@ export async function gatedCall(ctx: CallContext, adapter: AgentAdapter, call: A
     ledger.complete(ledgerId, { ok: false, rateLimited: false });
     throw e;
   }
+  if (result.limits) ledger.noteLimits(adapter.id, result.limits);
   ledger.complete(ledgerId, {
     ok: result.ok,
     inputTokens: result.usage.inputTokens,

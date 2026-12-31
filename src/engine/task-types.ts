@@ -77,7 +77,7 @@ export interface TaskReport {
 export class TaskError extends Error {}
 
 /** Paths that make a change high risk whatever the task started as. */
-const HIGH_RISK_PATH = /(^|\/)(auth|login|session|passwords?|rls|migrations?|payments?|billing|stripe|crypto|security)([/._-]|$)|(^|\/)(secrets?|polic(y|ies))(\/|\.[^/]*$|$)|(^|\/)supabase\/|(^|\/)\.github\/workflows\/|\.sql$/i;
+const HIGH_RISK_PATH = /(^|\/)(auth|authentication|authorization|credentials?|login|session|passwords?|rls|migrations?|payments?|billing|stripe|crypto|security)([/._-]|$)|(^|\/)(secrets?|polic(y|ies))(\/|\.[^/]*$|$)|(^|\/)supabase\/|(^|\/)\.github\/workflows\/|\.sql$/i;
 
 /** The files that make a change high risk, so the report can name them. */
 export function highRiskFiles(files: string[]): string[] {

@@ -10,19 +10,15 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, rea
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
+import type { AccountLimits, LimitWindow } from '../agents/types.ts';
+
+export type { LimitWindow };
 
 export interface UsageSource {
   /** Calls and tokens (input + output) of one account since a UTC 'YYYY-MM-DD HH:MM:SS'. */
   agentUsageSince(agentId: string, since: string): { calls: number; tokens: number };
   /** True when the account hit a rate limit at or after `since`. */
   rateLimitedSince(agentId: string, since: string): boolean;
-}
-
-export interface LimitWindow {
-  usedPercent: number;
-  windowMinutes: number;
-  /** Unix seconds. */
-  resetsAt: number;
 }
 
 export interface LimitReading {
@@ -57,6 +53,14 @@ export class Ledger implements UsageSource {
         cached_input_tokens INTEGER,
         output_tokens INTEGER,
         rate_limited INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS limits (agent_id TEXT PRIMARY KEY, at TEXT NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS tries (
+        at TEXT NOT NULL DEFAULT (${SQL_NOW}),
+        role TEXT NOT NULL,
+        model TEXT NOT NULL,
+        effort TEXT NOT NULL,
+        ok INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS calls_agent_at ON calls(agent_id, at);
     `);
@@ -104,6 +108,30 @@ export class Ledger implements UsageSource {
   rateLimitedSince(agentId: string, since: string): boolean {
     const r = this.db.prepare('SELECT COUNT(*) AS n FROM calls WHERE agent_id = ? AND rate_limited = 1 AND at >= ?').get(agentId, since) as { n: number };
     return r.n > 0;
+  }
+
+  /** What the account itself last said about how full it is; the owner's own use is in it. */
+  noteLimits(agentId: string, l: AccountLimits, now = new Date()): void {
+    // A reading may name one window only; what is known of the other one stays.
+    const { primary, secondary } = this.limits(agentId) ?? {};
+    l = { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}), ...l };
+    this.db.prepare('INSERT INTO limits (agent_id, at, data) VALUES (?, ?, ?) ON CONFLICT(agent_id) DO UPDATE SET at = excluded.at, data = excluded.data').run(agentId, now.toISOString(), JSON.stringify(l));
+  }
+
+  limits(agentId: string): LimitReading | undefined {
+    const r = this.db.prepare('SELECT at, data FROM limits WHERE agent_id = ?').get(agentId) as { at: string; data: string } | undefined;
+    return r && { agentId, at: r.at, ...(JSON.parse(r.data) as AccountLimits), source: 'ledger' };
+  }
+
+  /** Whether the first go of this model and effort at this job was good enough. */
+  noteTry(role: string, model: string, effort: string | undefined, ok: boolean): void {
+    this.db.prepare('INSERT INTO tries (role, model, effort, ok) VALUES (?, ?, ?, ?)').run(role, model, effort ?? '', ok ? 1 : 0);
+  }
+
+  /** The last month's first goes, newest ten: at least four, and half of them or more were not good enough. */
+  oftenStuck(role: string, model: string, effort: string | undefined): boolean {
+    const r = this.db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(1 - ok), 0) AS bad FROM (SELECT ok FROM tries WHERE role = ? AND model = ? AND effort = ? AND at >= strftime('%Y-%m-%d %H:%M:%S','now','-30 days') ORDER BY rowid DESC LIMIT 10)`).get(role, model, effort ?? '') as { n: number; bad: number };
+    return r.n >= 4 && r.bad * 2 >= r.n;
   }
 
   close(): void {

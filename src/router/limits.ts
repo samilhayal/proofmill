@@ -65,4 +65,10 @@ export function within(policy: Policy, ...limits: ModelLimits[]): Policy {
   return { ...policy, roles };
 }
 
+/** Whether `a` thinks harder than `b`: a stronger kind of model, or the same kind with more effort. */
+export function stronger(a: Pick<Rung, 'model' | 'effort'>, b: Pick<Rung, 'model' | 'effort'>): boolean {
+  const [x, y] = [levelOf(a.model), levelOf(b.model)];
+  return x > y || (x === y && a.model === b.model && effortOf(a) > effortOf(b));
+}
+
 export const isEffort = (e: string): boolean => EFFORTS.includes(e);

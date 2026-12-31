@@ -29,7 +29,7 @@ test('the policy setup makes never starts at high effort, nor at Opus while anot
   const p = loadPolicy();
   for (const [name, role] of Object.entries(p.roles)) {
     assert.notEqual(role.use[0].effort, 'high', name);
-    assert.doesNotMatch(role.use[0].model, /opus/i, name);
+    if (name !== 'watch_hard') assert.doesNotMatch(role.use[0].model, /opus/i, name); // asked only when the watch gives up
   }
 });
 

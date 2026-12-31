@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Proofmill</title>
+<style>
+:root{--bg:#090a0a;--up:#111313;--ink:#f1f3f1;--dim:#949b97;--line:#222625;--off:#252a28;--go:#57e39a;--run:#ffb454;--stop:#ff7a70;--glow:rgba(87,227,154,.13)}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f6;--up:#fff;--ink:#101312;--dim:#5b635f;--line:#dfe3e1;--off:#dde2df;--go:#0c7a48;--run:#9a5400;--stop:#bd2b20;--glow:rgba(12,122,72,.10)}}
+*{box-sizing:border-box;margin:0}
+body{background:radial-gradient(70rem 26rem at 50% -8rem,var(--tone,transparent),transparent 70%) no-repeat var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;padding:0 clamp(16px,4vw,48px) 56px;min-height:100vh}
+body.on{--tone:var(--glow)}
+main{max-width:1120px;margin:auto}
+header{display:flex;align-items:center;gap:10px;height:64px;min-width:0}
+.logo{display:grid;grid-template-columns:repeat(3,5px);gap:2px;flex:none}
+.logo i{height:5px;border-radius:1px;background:var(--off)}.logo i.a{background:var(--ink)}
+h1{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{margin-left:auto;flex:none;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:99px;padding:5px 13px 5px 11px;font-size:13px;color:var(--dim);background:var(--up)}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.on .pill{color:var(--go)}.on .pill::before{animation:p 1.8s ease-in-out infinite}.nap .pill{color:var(--run)}
+@keyframes p{50%{opacity:.3}}
+.hero{display:grid;grid-template-columns:1fr auto;gap:12px 32px;align-items:end;padding:clamp(28px,6vw,64px) 0 28px}
+.count{font:300 clamp(80px,15vw,168px)/.82 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
+.count i{font-style:normal;color:var(--dim);opacity:.55;font-size:.5em;letter-spacing:-.03em;margin-left:.12em}
+.count.word{font-size:clamp(44px,8vw,84px);line-height:1;letter-spacing:-.04em}
+.say{text-align:right;max-width:20rem;font-size:19px;line-height:1.3;letter-spacing:-.01em}
+small{display:block;color:var(--dim);font-size:13px;letter-spacing:0;line-height:1.45}
+.parts{display:grid;gap:14px 6px;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));list-style:none;padding:0 0 36px}
+.parts li{min-width:0}
+.parts li::before{content:"";display:block;height:30px;border-radius:4px;background:var(--off);margin-bottom:9px}
+.parts .bitti::before{background:var(--go)}.parts .takildi::before{background:var(--stop)}
+.parts .suruyor::before{background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%) 0/300% 100% var(--run);animation:s 2.4s linear infinite}
+@keyframes s{from{background-position:120% 0}to{background-position:-60% 0}}
+.parts b{display:block;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.parts .bekliyor b{color:var(--dim);font-weight:500}
+.parts small{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.takildi small,.bad{color:var(--stop)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);border-top:1px solid var(--line)}
+section{grid-column:span 12;padding:24px 0 28px;border-bottom:1px solid var(--line);min-width:0}
+@media (min-width:820px){.half{grid-column:span 6}.half:nth-child(odd){padding-right:32px}.half:nth-child(even){padding-left:32px;border-left:1px solid var(--line)}.half[hidden]+.half{grid-column:span 12;padding-left:0;border:0;border-bottom:1px solid var(--line)}}
+h2{font-size:13px;font-weight:500;color:var(--dim);margin-bottom:18px}
+ul{list-style:none;padding:0;display:grid;gap:14px}
+.who{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:0 16px}
+.who b{font-size:19px;font-weight:500;letter-spacing:-.01em}
+.who time{font-size:19px;font-weight:300;font-variant-numeric:tabular-nums}
+.gauge{display:grid;grid-template-columns:minmax(84px,1fr) minmax(0,2.4fr) 42px;gap:12px;align-items:center;font-size:14px}
+.gauge+.gauge{margin-top:12px}
+.gauge output{text-align:right;font-variant-numeric:tabular-nums}
+.ticks{display:flex;gap:2px;height:16px}
+.ticks i{flex:1;border-radius:1px;background:var(--off)}
+.ticks .f{background:var(--ink)}.ticks .w{background:var(--run)}.ticks .x{background:var(--stop)}
+.sub{color:var(--dim);font-size:13px}
+.eq{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;text-align:center;align-items:start}
+.eq div{display:grid;gap:3px}
+.eq i{height:7px;border-radius:1.5px;background:var(--off)}
+.eq .f{background:var(--go)}.eq .low .f{background:var(--run)}.eq .bad8 .f{background:var(--stop)}
+.eq .line{margin-top:5px;position:relative}.eq .line::before{content:"";position:absolute;inset:-5px -5px auto;border-top:1px dashed var(--dim)}
+.eq b{font-weight:400;font-size:24px;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.eq small{margin-top:7px;font-size:12px;overflow-wrap:anywhere;hyphens:auto}
+@media (max-width:480px){.eq{gap:5px}.eq small{font-size:12px;writing-mode:vertical-rl;justify-self:center}.hero{grid-template-columns:1fr}.say{text-align:left}}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips li{border:1px solid var(--line);border-radius:99px;padding:5px 13px;font-size:13.5px}
+.chips .bad{border-color:currentColor}
+.mine{border:1px solid var(--run);border-radius:14px;padding:18px 20px;margin-bottom:32px}
+.mine h2{color:var(--run);margin-bottom:10px}.mine ul{gap:8px}
+.log{max-height:340px;overflow:auto;gap:0;scrollbar-width:thin;scrollbar-color:var(--off) transparent}
+.log li{display:grid;grid-template-columns:52px 1fr;padding:8px 0;font-size:14px;overflow-wrap:anywhere}
+.log li+li{border-top:1px solid var(--line)}
+.log time{color:var(--dim);font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--go);outline-offset:4px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header><span class="logo" aria-hidden="true"><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i></i><i class="a"></i><i class="a"></i><i class="a"></i><i></i></span><h1 id="name">…</h1><span class="pill" id="live">bakılıyor</span></header>
+  <div class="hero" aria-live="polite"><div class="count" id="count"></div><p class="say"><span id="doing"></span><small id="left"></small></p></div>
+  <ul class="parts" id="parts" aria-label="Parçalar"></ul>
+  <div class="mine" id="mineBox" hidden><h2>Senden beklenen</h2><ul id="mine"></ul></div>
+  <div class="grid">
+    <section class="half"><h2>Şu an çalışan</h2><ul id="now"></ul></section>
+    <section class="half" id="accBox"><h2>Hesap doluluğu</h2><div id="acc"></div></section>
+    <section class="half" id="scoreBox"><h2 id="scoreHead"></h2><div class="eq" id="scores"></div></section>
+    <section class="half" id="readyBox"><h2 id="readyHead"></h2><ul class="chips" id="ready"></ul></section>
+    <section><h2>Olaylar</h2><ul class="log" id="log" tabindex="0" aria-label="Olaylar"></ul></section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.map((k) => (k instanceof Node ? k : String(k)))); return e; };
+const clock = (t) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const STATE = { bitti: 'bitti', suruyor: 'sürüyor', takildi: 'takıldı', bekliyor: 'bekliyor' };
+const long = (min) => (min < 60 ? `${min} dk` : `${Math.floor(min / 60)} sa ${min % 60} dk`);
+const passed = (since) => { const s = Math.max(0, Math.round((Date.now() - since) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const TICKS = 24;
+const gauge = (name, share, sub) => {
+  const ticks = el('div', 'ticks'), known = share !== undefined;
+  const tone = share >= 95 ? 'x' : share >= 80 ? 'w' : 'f';
+  for (let i = 0; i < TICKS; i++) ticks.append(el('i', known && i < Math.round((share / 100) * TICKS) ? tone : ''));
+  return el('div', 'gauge', el('span', sub ? 'sub' : '', name), ticks, el('output', '', known ? `%${Math.round(share)}` : '?'));
+};
+const column = (x) => {
+  const d = el('div', x.good ? '' : x.score < 6 ? 'bad8' : 'low', el('b', '', x.score));
+  // From the top down: ten steps, the dashed line under the eighth is the pass mark.
+  for (let n = 10; n > 0; n--) d.append(el('i', `${n <= x.score ? 'f' : ''}${n === 7 ? ' line' : ''}`));
+  d.append(el('small', '', x.name));
+  return d;
+};
+let last = '';
+function show(s) {
+  const done = s.parts.filter((p) => p.state === 'bitti').length;
+  document.title = s.parts.length ? `${done}/${s.parts.length} · ${s.project}` : s.project;
+  document.body.className = s.sleepsUntil ? 'nap' : s.running ? 'on' : '';
+  $('name').textContent = s.project;
+  $('live').textContent = s.sleepsUntil ? `${clock(s.sleepsUntil)} bekleniyor` : s.running ? 'çalışıyor' : 'duruyor';
+  $('count').className = s.parts.length ? 'count' : 'count word';
+  $('count').replaceChildren(...(s.parts.length ? [String(done), el('i', '', `/ ${s.parts.length}`)] : [s.running ? 'Sürüyor' : 'İş yok']));
+  $('count').setAttribute('aria-label', s.parts.length ? `${s.parts.length} parçadan ${done} tanesi bitti` : '');
+  $('doing').textContent = s.doing === 'iş yok' ? '' : s.doing;
+  $('left').textContent = s.minutesLeft ? `en az ${long(s.minutesLeft)} kaldı, tahmin` : '';
+  $('parts').replaceChildren(...s.parts.map((p) => { const li = el('li', p.state, el('b', '', p.id), el('small', '', p.note || (p.state === 'bekliyor' || p.state === 'bitti' ? p.title : `${STATE[p.state]} · ${p.title}`))); li.title = p.title; li.setAttribute('aria-label', `${p.id}: ${STATE[p.state]}`); return li; }));
+  $('mineBox').hidden = !s.owner.length;
+  $('mine').replaceChildren(...s.owner.map((x) => el('li', '', x)));
+  $('now').replaceChildren(...(s.now.length ? s.now.map((n) => { const t = el('time', '', passed(n.since)); t.dataset.since = n.since; return el('li', 'who', el('b', '', n.what), t, el('small', '', n.who)); }) : [el('li', 'sub', s.running ? 'Model yok, denemeler koşuyor' : 'Kimse çalışmıyor')]));
+  $('accBox').hidden = !s.accounts.length;
+  $('acc').replaceChildren(...s.accounts.flatMap((a) => (a.five === undefined && a.week === undefined ? [gauge(a.id)] : [
+    ...(a.five !== undefined ? [gauge(a.opens ? `${a.id}, ${clock(a.opens)} açılır` : a.id, a.five)] : []),
+    ...(a.week !== undefined ? [gauge(a.five === undefined ? `${a.id}, hafta` : 'hafta', a.week, a.five !== undefined)] : []),
+  ])));
+  $('scoreBox').hidden = !s.scores.length;
+  if (s.scoredAt) $('scoreHead').textContent = `Puan, çizgi 8, ${new Date(s.scoredAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+  $('scores').replaceChildren(...s.scores.map(column));
+  $('readyBox').hidden = !s.ready;
+  if (s.ready) {
+    $('readyHead').textContent = `Tam ürün kontrolü, ${s.ready.done}/${s.ready.of}${s.ready.version ? `, sürüm ${s.ready.version}` : ''}`;
+    $('ready').replaceChildren(...(s.ready.missing.length ? s.ready.missing.map((m) => el('li', 'bad', m)) : [el('li', '', 'Eksik yok')]));
+  }
+  $('log').replaceChildren(...(s.log.length ? s.log.map((l) => el('li', '', el('time', '', clock(l.at)), el('span', l.ok ? '' : 'bad', l.text))) : [el('li', 'sub', 'Henüz olay yok')]));
+}
+async function tick() {
+  try {
+    const text = await (await fetch('/durum', { cache: 'no-store' })).text();
+    if (text !== last) { show(JSON.parse(text)); last = text; }
+  } catch {
+    last = '';
+    document.body.className = '';
+    $('live').textContent = 'bağlantı yok';
+    $('doing').textContent = 'İzleme ekranı kapandı; gördüğün son durum.';
+  }
+  setTimeout(tick, document.hidden ? 15000 : 3000);
+}
+setInterval(() => { for (const t of document.querySelectorAll('time[data-since]')) t.textContent = passed(Number(t.dataset.since)); }, 1000);
+tick();
+</script>
+</body>
+</html>

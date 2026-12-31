@@ -5,7 +5,7 @@
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -13,10 +13,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Locator, Page } from 'playwright';
 import { resolveInvocation } from '../tools/output.ts';
-import { layoutFaults } from './layout.ts';
+import { layoutFaults, textLoad } from './layout.ts';
+import { productOf } from './product.ts';
 
 export const PLAY_FILE = 'proofmill.play.json';
 export const PLAY_DIR = path.join('.proofmill', 'play');
+const SHOTS_OF = 'surum.txt';
+/** The product the last pictures were taken of. */
+export const shotsOf = (repo: string): string | undefined => { try { return readFileSync(path.join(repo, PLAY_DIR, SHOTS_OF), 'utf8'); } catch { return undefined; } };
 
 export type Step =
   | { tap: string }
@@ -28,7 +32,14 @@ export type Step =
   /** The text at this place must be the same after a reload. */
   | { keeps: string }
   | { wait: number }
-  | { shot: string };
+  | { shot: string }
+  /** Another page of the same app. */
+  | { open: string }
+  /** What the app gets when it asks for data from here on; "ok" ends it. */
+  | { net: Net };
+
+export const NETS = ['offline', 'slow', 'fail', 'ok'] as const;
+type Net = (typeof NETS)[number];
 
 export interface PlayConfig {
   /** How to start the app; "{port}" is replaced and also given as PORT. */
@@ -38,6 +49,11 @@ export interface PlayConfig {
   /** Path opened first, default "/". */
   open?: string;
   flows: { name: string; steps: Step[] }[];
+  /**
+   * How many words may be on the screen at once. `allow`: CSS of places made for reading (an article,
+   * a legal text), which are not counted. Without this the count is only a note.
+   */
+  words?: { max: number; allow?: string[] };
   /** Random taps per seed and size; 0 turns the bot off. */
   bot?: { taps?: number; seeds?: number };
   /**
@@ -47,7 +63,13 @@ export interface PlayConfig {
   allowWritesTo?: string[];
 }
 
-export const SIZES = { telefon: { width: 390, height: 844 }, masaustu: { width: 1280, height: 800 } } as const;
+export const SIZES = { telefon: { width: 390, height: 844 }, masaustu: { width: 1280, height: 800 }, 'kucuk-telefon': { width: 360, height: 640 }, tablet: { width: 820, height: 1180 } } as const;
+/** The two every run plays; the others only when the whole product is checked. */
+const USUAL = ['telefon', 'masaustu'] as const;
+/** More words than this at once is worth a note in any app. */
+export const MANY_WORDS = 60;
+/** Time until something is painted, on this machine, without a network in between. */
+const SLOW_PAINT_MS = 2_500;
 type Size = keyof typeof SIZES;
 
 export interface PlayResult {
@@ -72,10 +94,15 @@ export function loadPlay(repo: string): PlayConfig {
   if (c.start && (typeof c.start.cmd !== 'string' || !Array.isArray(c.start.args))) bad('"start" needs cmd and args');
   if (c.open !== undefined && !/^\/(?!\/)/.test(c.open)) bad('"open" must be a path such as "/" on the started app');
   if (!Array.isArray(c.flows) || !c.flows.length) bad('needs at least one flow');
-  const known = ['tap', 'type', 'press', 'expect', 'gone', 'reload', 'keeps', 'wait', 'shot'];
+  if (c.words !== undefined && !(Number.isInteger(c.words?.max) && c.words.max > 0 && (c.words.allow ?? []).every((x) => typeof x === 'string'))) bad('"words" needs "max", a whole number, and may have "allow", a list of CSS places');
+  const known = ['tap', 'type', 'press', 'expect', 'gone', 'reload', 'keeps', 'wait', 'shot', 'open', 'net'];
   for (const f of c.flows) {
     if (!f.name || !Array.isArray(f.steps)) bad('every flow needs a name and steps');
     for (const s of f.steps) if (Object.keys(s).length !== 1 || !known.includes(Object.keys(s)[0])) bad(`flow "${f.name}": unknown step ${JSON.stringify(s)}`);
+    for (const s of f.steps) {
+      if ('net' in s && !NETS.includes(s.net)) bad(`flow "${f.name}": net must be ${NETS.join(', ')}`);
+      if ('open' in s && !/^\/(?!\/)/.test(s.open)) bad(`flow "${f.name}": open must be a path such as "/ayarlar"`);
+    }
     if (!f.steps.some((s) => 'expect' in s || 'gone' in s || 'keeps' in s)) bad(`flow "${f.name}" checks nothing; add an "expect"`);
   }
   return c;
@@ -224,8 +251,21 @@ const isLocal = (host: string) => /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhos
 class Watch {
   problems = new Set<string>();
   notes = new Set<string>();
+  /** The fullest screen of each flow: its words. */
+  private full = new Map<string, { n: number; from: string }>();
+  readonly strict: boolean;
+  readonly words?: PlayConfig['words'];
   readonly origin: string;
-  constructor(origin: string) { this.origin = origin; }
+  constructor(origin: string, o: { strict?: boolean; words?: PlayConfig['words'] } = {}) { this.origin = origin; this.strict = !!o.strict; this.words = o.words; }
+  read(at: string, t: { n: number; from: string }): void { if (t.n > (this.full.get(at)?.n ?? 0)) this.full.set(at, t); }
+  /** Counted at the end, so one full screen is one problem however often it was seen. */
+  countWords(): void {
+    for (const [at, t] of this.full) {
+      const text = `too much to read: ${t.n} words on one screen, most in "${t.from}"`;
+      if (this.words && t.n > this.words.max) this.bad(at, `${text} (at most ${this.words.max}); show it with an icon, a picture or a movement`);
+      else if (!this.words && t.n > MANY_WORDS) this.notes.add(this.clean(`${at}: ${text}`));
+    }
+  }
 
   /** The started app itself, under either of its local names. */
   private own(u: URL): boolean { return isLocal(u.hostname) && u.port === new URL(this.origin).port; }
@@ -234,11 +274,17 @@ class Watch {
   }
   bad(at: string, what: string): void { this.problems.add(`${at}: ${this.clean(what)}`); }
 
-  async guard(context: BrowserContext, at: () => string, allow: string[]): Promise<void> {
+  async guard(context: BrowserContext, at: () => string, allow: string[], net: { now: Net; at: number }): Promise<void> {
+    // While the robot itself cuts the line, failed requests are the point of the flow; an error the app does not catch still counts.
+    // Only what the robot cut is excused: data in "fail", everything while there is no network.
+    const cut = (kind?: string) => net.now === 'offline' || ((kind === undefined || DATA.includes(kind)) && (net.now === 'fail' || Date.now() - net.at < 1_500));
     await context.route('**/*', async (route) => {
       const q = route.request();
       const u = new URL(q.url());
-      if (!/^https?:$/.test(u.protocol) || this.own(u)) return route.continue();
+      const data = DATA.includes(q.resourceType());
+      if (data && net.now === 'fail') return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' });
+      if (data && net.now === 'slow') await new Promise((r) => setTimeout(r, SLOW_MS));
+      if (!/^https?:$/.test(u.protocol) || this.own(u)) return route.continue().catch(() => {});
       const named = allow.includes(u.host) || (!isLocal(u.hostname) && allow.includes(u.hostname));
       if (isLocal(u.hostname) && !named) { this.notes.add(`another local service was blocked: ${u.host} (allowWritesTo permits it)`); return route.abort('aborted'); }
       // A robot that taps everything must not write to a live service or walk off to another site.
@@ -254,16 +300,19 @@ class Watch {
     });
     context.on('page', (page) => {
       page.on('pageerror', (e) => this.bad(at(), `error: ${e.message}`));
-      page.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) this.bad(at(), `console error: ${m.text()}`); });
-      page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) this.bad(at(), `request failed: ${r.status()} ${r.url()}`); });
-      page.on('requestfailed', (r) => { const f = r.failure()?.errorText ?? ''; if (!/ERR_ABORTED/.test(f)) this.bad(at(), `request failed: ${f} ${r.url()}`); });
+      page.on('console', (m) => { if (m.type() === 'error' && !cut() && !/^Failed to load resource/.test(m.text())) this.bad(at(), `console error: ${m.text()}`); });
+      page.on('response', (r) => { if (r.status() >= 400 && !cut(r.request().resourceType()) && !r.url().endsWith('/favicon.ico')) this.bad(at(), `request failed: ${r.status()} ${r.url()}`); });
+      page.on('requestfailed', (r) => { const f = r.failure()?.errorText ?? ''; if (!/ERR_ABORTED/.test(f) && !cut(r.resourceType())) this.bad(at(), `request failed: ${f} ${r.url()}`); });
       page.on('dialog', (d) => void d.accept().catch(() => {}));
       page.on('crash', () => this.bad(at(), 'the page crashed'));
     });
   }
 }
 
+const DATA = ['xhr', 'fetch', 'eventsource'];
 const BLANK_MS = 2_000;
+/** How long a slow answer takes: long enough to see whether the screen says it is waiting. */
+const SLOW_MS = 3_000;
 
 /** Empty for two seconds. A page that is just reloading is empty for a moment; that is no fault. */
 async function staysBlank(page: Page): Promise<boolean> {
@@ -294,13 +343,17 @@ async function lookAt(page: Page, at: string, w: Watch, typed = false): Promise<
     if (f.sure && !typed) w.bad(at, f.text);
     else w.notes.add(w.clean(f.text));
   }
+  // Nonsense typed at random is not the app's text.
+  if (!typed) w.read(at, await page.evaluate(textLoad, w.words?.allow ?? []));
   if (seen.over > 1) w.bad(at, `the page is ${seen.over} px wider than the screen (sideways scrolling)`);
   for (const c of seen.cut) w.bad(at, `text does not fit in "${c}"`);
-  for (const c of seen.nameless) w.notes.add(`control without a readable name: ${w.clean(c)}`);
-  for (const c of seen.small) w.notes.add(`small touch target (under 24 px): "${w.clean(c)}"`);
+  // For the whole product these are faults: a screen reader and a thumb are users too.
+  const say = (text: string) => (w.strict ? w.bad(at, text) : void w.notes.add(w.clean(text)));
+  for (const c of seen.nameless) say(`control without a readable name: ${w.clean(c)}`);
+  for (const c of seen.small) say(`small touch target (under 24 px): "${w.clean(c)}"`);
 }
 
-async function runStep(page: Page, s: Step, o: { at: string; w: Watch; shot: (name: string) => Promise<void> }): Promise<void> {
+async function runStep(page: Page, s: Step, o: { at: string; w: Watch; net: { now: Net; at: number }; shot: (name: string) => Promise<void> }): Promise<void> {
   if ('tap' in s) await (await control(page, s.tap, false)).click({ timeout: STEP_MS });
   else if ('type' in s) await (await control(page, s.type[0], true)).fill(s.type[1], { timeout: STEP_MS });
   else if ('press' in s) await page.keyboard.press(s.press);
@@ -308,7 +361,11 @@ async function runStep(page: Page, s: Step, o: { at: string; w: Watch; shot: (na
   else if ('gone' in s) await seen(page, s.gone).waitFor({ state: 'hidden', timeout: STEP_MS });
   else if ('reload' in s) await page.reload({ waitUntil: 'load', timeout: START_MS });
   else if ('wait' in s) await page.waitForTimeout(Math.min(s.wait, 10_000));
-  else if ('shot' in s) { await lookAt(page, o.at, o.w); await o.shot(s.shot); }
+  else if ('open' in s) await page.goto(o.w.origin + s.open, { waitUntil: 'load', timeout: START_MS });
+  else if ('net' in s) {
+    Object.assign(o.net, { now: s.net, at: Date.now() });
+    await page.context().setOffline(s.net === 'offline');
+  } else if ('shot' in s) { await lookAt(page, o.at, o.w); await o.shot(s.shot); }
   else {
     const before = (await seen(page, s.keeps).innerText({ timeout: STEP_MS })).trim();
     await page.reload({ waitUntil: 'load', timeout: START_MS });
@@ -371,31 +428,38 @@ async function bot(page: Page, seed: number, taps: number, at: string, w: Watch,
   return done;
 }
 
-export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean } = {}): Promise<PlayResult> {
+export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean; /** The whole product: every size, and accessibility and speed count. */ whole?: boolean } = {}): Promise<PlayResult> {
   const c = o.config ?? loadPlay(repo);
   const pw = await loadPlaywright(repo);
   const out = path.join(repo, PLAY_DIR);
+  const product = productOf(repo);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const app = await startApp(repo, c);
   let browser: Browser | undefined;
-  const w = new Watch(app.origin);
+  const w = new Watch(app.origin, { strict: o.whole, words: c.words });
+  const sizes = (o.whole ? Object.keys(SIZES) : USUAL) as Size[];
   const shots: string[] = [];
   let taps = 0;
   try {
     browser = await launch(pw);
     const b = browser;
-    const session = async (size: Size, name: string, fn: (page: Page, at: string, where: { step: string }) => Promise<void>) => {
+    const session = async (size: Size, name: string, fn: (page: Page, at: string, where: { step: string }, net: { now: Net; at: number }) => Promise<void>) => {
       const where = { step: 'opening' };
+      const net = { now: 'ok' as Net, at: 0 };
       const at = `${size} · ${name}`;
-      const context = await b.newContext({ viewport: SIZES[size], hasTouch: size === 'telefon', isMobile: size === 'telefon', locale: 'tr-TR', serviceWorkers: 'block' });
+      const context = await b.newContext({ viewport: SIZES[size], hasTouch: size !== 'masaustu', isMobile: size !== 'masaustu', locale: 'tr-TR', serviceWorkers: 'block' });
       try {
-        await w.guard(context, () => at, c.allowWritesTo ?? []);
+        await w.guard(context, () => at, c.allowWritesTo ?? [], net);
         const page = await context.newPage();
         await page.goto(app.origin + (c.open ?? '/'), { waitUntil: 'load', timeout: START_MS });
         await page.waitForTimeout(300);
         await lookAt(page, at, w);
-        await fn(page, at, where);
+        if (o.whole) {
+          const paint = await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0);
+          if (paint > SLOW_PAINT_MS) w.bad(at, `slow start: nothing on the screen for ${Math.round(paint / 100) / 10} s`);
+        }
+        await fn(page, at, where, net);
       } catch (e) {
         w.bad(at, `${where.step}: ${(e as Error).message.split('\n')[0]}`);
       } finally {
@@ -403,9 +467,9 @@ export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean
       }
     };
     const jobs: (() => Promise<void>)[] = [];
-    for (const size of Object.keys(SIZES) as Size[]) {
+    for (const size of sizes) {
       for (const f of c.flows) {
-        jobs.push(() => session(size, f.name, async (page, at, where) => {
+        jobs.push(() => session(size, f.name, async (page, at, where, net) => {
           const shot = async (name: string) => {
             const file = path.join(out, `${size}-${f.name}-${name}.png`.replace(/[^\p{L}\p{N}.-]+/gu, '_'));
             await page.screenshot({ path: file });
@@ -414,7 +478,7 @@ export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean
           for (const [i, s] of f.steps.entries()) {
             where.step = `step ${i + 1} ${JSON.stringify(s)}`;
             try {
-              await runStep(page, s, { at, w, shot });
+              await runStep(page, s, { at, w, net, shot });
             } catch (e) {
               await shot('HATA').catch(() => {});
               throw e;
@@ -440,5 +504,7 @@ export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean
     await browser?.close().catch(() => {});
     app.stop();
   }
+  w.countWords();
+  if (product && !o.config) writeFileSync(path.join(out, SHOTS_OF), product);
   return { ok: !w.problems.size, problems: [...w.problems].sort(), notes: [...w.notes].sort(), shots: shots.sort(), taps };
 }

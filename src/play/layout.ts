@@ -114,3 +114,32 @@ export function layoutFaults(): LayoutFault[] {
   }
   return [...out.values()];
 }
+
+/** The words a person sees at once, without scrolling, and the place that holds most of them. Runs inside the page. */
+export function textLoad(allow: string[]): { n: number; from: string } {
+  const [W, H] = [document.documentElement.clientWidth, document.documentElement.clientHeight];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const per = new Map<Element, number>();
+  let n = 0;
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+    const e = t.parentElement;
+    const words = (t.nodeValue ?? '').match(/[\p{L}\p{N}][\p{L}\p{N}'’.,-]*/gu)?.length ?? 0;
+    if (!e || !words || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA|OPTION)$/.test(e.tagName)) continue;
+    if (allow.some((a) => { try { return e.closest(a); } catch { return false; } })) continue;
+    if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    const r = range.getBoundingClientRect();
+    // Text kept for screen readers is a pixel wide; text further down is not read at once.
+    if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.left >= W || r.top >= H) continue;
+    // A long text counts with the lines that are on the screen.
+    const lines = [...range.getClientRects()].filter((l) => l.width >= 1 && l.height >= 1);
+    const inside = lines.filter((l) => l.bottom > 0 && l.top < H && l.right > 0 && l.left < W);
+    const seen = inside.reduce((sum, l) => sum + Math.min(l.right, W) - Math.max(l.left, 0), 0);
+    const read = Math.round(words * (seen / (lines.reduce((sum, l) => sum + l.width, 0) || 1)));
+    n += read;
+    per.set(e, (per.get(e) ?? 0) + read);
+  }
+  const most = [...per].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return { n, from: (most?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) };
+}

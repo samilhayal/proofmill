@@ -127,6 +127,9 @@ export interface TeamOptions {
 }
 
 export interface TeamReport {
+  runId: number;
+  /** A limit stopped some of it: it can go on later from where it is. */
+  paused: boolean;
   ok: boolean;
   parts: PartResult[];
   /** What has to be settled, and which parts wait for it. */
@@ -304,7 +307,7 @@ async function work(o: TeamOptions, runId: number, cp: TeamCheckpoint): Promise<
     const file = writeTeamReport(o.repo, runId, results, stuck, untested, paused, joined ? branch : undefined);
     if (paused) saveCheckpoint(o.store, 'ekip', runId, cp, { release: true });
     else dropCheckpoint(o.store, 'ekip', runId, { own: true });
-    return { ok, parts: results, stuck, untested: untested.map((r) => r.id), ...(joined ? { branch } : {}), file };
+    return { runId, paused, ok, parts: results, stuck, untested: untested.map((r) => r.id), ...(joined ? { branch } : {}), file };
   } finally {
     still();
     removeWorktree(wt);

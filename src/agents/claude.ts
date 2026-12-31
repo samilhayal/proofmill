@@ -2,10 +2,36 @@
 
 import { resolveLauncher } from './resolve.ts';
 import { extractJson, findUsage, schemaInstruction } from './parse-util.ts';
-import type { AgentAdapter, AgentCall, Invocation, Parsed, RawRun } from './types.ts';
+import type { AccountLimits, AgentAdapter, AgentCall, Invocation, LimitWindow, Parsed, RawRun } from './types.ts';
 
 const READ_TOOLS = ['Read', 'Grep', 'Glob'];
 const WRITE_TOOLS = [...READ_TOOLS, 'Edit', 'Write'];
+
+/** The JSON lines of one kind, oldest first; a cut line is skipped. */
+function events(stdout: string, type: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const line of stdout.split('\n')) {
+    if (!line.includes(`"type":"${type}"`)) continue;
+    try {
+      const e = JSON.parse(line) as Record<string, unknown>;
+      if (e.type === type) out.push(e);
+    } catch {
+      /* cut off */
+    }
+  }
+  return out;
+}
+
+/** Every call reports how full the membership is, the owner's own use included (seen 2026-12-31, claude 2.1.351). */
+export function claudeLimits(stdout: string): AccountLimits | undefined {
+  const info = events(stdout, 'rate_limit_event').at(-1)?.rate_limit_info as { unifiedWindows?: Record<string, { utilization?: unknown; resetsAt?: unknown }> } | undefined;
+  const win = (key: string, windowMinutes: number): LimitWindow | undefined => {
+    const w = info?.unifiedWindows?.[key];
+    return typeof w?.utilization === 'number' && typeof w.resetsAt === 'number' ? { usedPercent: Math.round(w.utilization * 100), windowMinutes, resetsAt: w.resetsAt } : undefined;
+  };
+  const [primary, secondary] = [win('five_hour', 300), win('seven_day', 10_080)];
+  return primary || secondary ? { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) } : undefined;
+}
 
 export function claudeAdapter(): AgentAdapter {
   return {
@@ -26,7 +52,8 @@ export function claudeAdapter(): AgentAdapter {
       const args = [
         ...launcher.prefix,
         '-p',
-        '--output-format', 'json',
+        // One JSON line per event: besides the answer it says how much of the membership is used.
+        '--output-format', 'stream-json', '--verbose',
         '--no-session-persistence',
         // User settings carry hooks and plugins (and their prompt overhead); load only the
         // repo-local settings file, which is gitignored and so cannot come from a cloned repo.
@@ -45,12 +72,19 @@ export function claudeAdapter(): AgentAdapter {
       const stdin = call.schema ? call.prompt + schemaInstruction(call.schema) : call.prompt;
       return { command: launcher.command, args, stdin };
     },
+    limitsIn: claudeLimits,
+    // Files the worker read are in the stream too; a file about quotas is not a limit.
+    failureText: (stdout) => [...events(stdout, 'result'), ...events(stdout, 'rate_limit_event').filter((e) => (e.rate_limit_info as { status?: string } | undefined)?.status === 'rejected')].map((e) => JSON.stringify(e)).join('\n') || (stdout.includes('"type":"system"') ? '' : stdout),
     parse(run: RawRun): Parsed {
-      let doc: Record<string, unknown>;
-      try {
-        doc = extractJson(run.stdout) as Record<string, unknown>;
-      } catch {
-        return { text: run.stdout.trim(), usage: { estimated: true }, isError: true };
+      let doc = events(run.stdout, 'result').at(-1);
+      if (!doc) {
+        // Cut off before its result, or an older CLI that prints one document.
+        try {
+          if (run.stdout.includes('"type":"system"')) throw new Error('no result');
+          doc = extractJson(run.stdout) as Record<string, unknown>;
+        } catch {
+          return { text: run.stdout.trim(), usage: { estimated: true }, isError: true };
+        }
       }
       const text = typeof doc.result === 'string' ? doc.result : '';
       return {

@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { resolveLauncher } from './resolve.ts';
 import { extractJson, findUsage } from './parse-util.ts';
+import { agyLimits, readAgyUsage } from '../router/agy-usage.ts';
 import type { AgentAdapter, AgentCall, Family, Invocation, Parsed, RawRun } from './types.ts';
 
 const TEXT_KEYS = ['result', 'response', 'text', 'output', 'content', 'message'];
@@ -27,6 +28,7 @@ export function agyAdapter(opts: { allowClaude?: boolean } = {}): AgentAdapter {
     familyOf: (model): Family => (model?.startsWith('claude') ? 'claude' : 'gemini'),
     envPassthrough: [],
     fixedEnv: {},
+    remaining: () => agyLimits(readAgyUsage()),
     toolUse(line) {
       if (!line.includes('"step_update"')) return undefined;
       try {

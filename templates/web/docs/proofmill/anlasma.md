@@ -4,7 +4,7 @@
 
 ## Onu başka uygulamalardan ayıran
 
-## İlk sürümde olmayacaklar
+## Sonraya kalan özellikler (kalite, tasarım ve güvenlik sonraya kalmaz)
 
 ## Teknoloji ve bedel (bugün, büyüyünce)
 

@@ -17,9 +17,12 @@ import { redactSecrets } from '../security/redact.ts';
 import { estimateTokens } from '../skills/compress.ts';
 import { loadRegistry, selectSkills, SKILL_CACHE } from '../skills/registry.ts';
 import type { Store } from '../store/db.ts';
+import { PolicyError } from '../router/policy.ts';
 import { secondEye, type Dispatcher, type Worker } from './dispatch.ts';
 import { packetWork, type Packet } from './packet.ts';
 import { section } from './prompts.ts';
+import { ARGUE, ARGUE_SCHEMA, arguedText, CHOSEN, DESIGN, DESIGN_FIELDS, designText, type Argued, type DesignPart } from './design.ts';
+import type { TrendPack } from '../trend/trend.ts';
 import { createInside, insideRel } from '../worktree/confined.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -75,7 +78,7 @@ async function ask(ctx: StepContext, runId: number, w: Worker, p: Packet, stepKe
   return r.ok ? { ok: true as const, output: r.result.output, who: `${w.agentId} · ${w.model}` } : { ok: false as const, reason: `${w.agentId}: ${r.reason}` };
 }
 
-function save(repo: string, name: string, text: string): string {
+export function save(repo: string, name: string, text: string): string {
   const dir = path.join(repo, DOCS_DIR);
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, name);
@@ -122,7 +125,11 @@ your answer, so do not aim for the safe average: give the version you would buil
 - Judge it honestly. If the idea is weak as stated, say why in "what" and give the strongest version
   that keeps what the owner wants.
 - first_minute: what the user sees, does and feels, step by step.
-- smallest_version: the few things that make it worth opening twice, each something a user can do.
+- smallest_version: the few things that make it worth opening twice, each something a user can do. Few
+  things, but each one finished: this goes to real users, not to a trial. Name what a finished one needs
+  (first launch, empty, slow, offline, mistakes), never a cheaper half of it.
+- not_in_first_version: only whole things that can wait. Quality, polish and safety are never on it.
+- first_minute shows more than it explains: say what the user sees and touches, not what they read.
 - owner_decisions: only decisions that change what gets built and that only the owner can make (at
   most 4), each with options and your recommendation. Decide everything else yourself.
 - Use <research> where it helps. Do not invent facts, numbers or sources.
@@ -282,21 +289,24 @@ ${i.owner_decisions.map((d) => `- ${d.question}\n  Şıklar: ${d.options.join(' 
 
 // ── Research ────────────────────────────────────────────────────────────────
 
-export type ResearchKind = 'fikir' | 'plan' | 'tasarim' | 'hata';
+export type ResearchKind = 'fikir' | 'plan' | 'tasarim' | 'hata' | 'bilgi';
+/** Taste and ideas: two models look, neither sees the other's answer. */
+const BY_TWO: ResearchKind[] = ['fikir', 'tasarim'];
 const WHERE: Record<ResearchKind, string> = {
   fikir: 'forums (Reddit, Hacker News and similar), app store reviews, and similar products. Find what people love, why they quit, and what is missing.',
   plan: 'GitHub repositories and official documentation. For each ready-made solution note its license, last activity and known open problems.',
   tasarim: 'recent, well-liked apps and sites of this kind, and published design guidance or agent skills. Find 3-5 examples and turn them into concrete rules (layout, type, colour, motion, wording) that a developer can follow and a reviewer can check.',
+  bilgi: 'the official page of the thing itself: its documentation, price list, release page or registry entry. Report the plain fact with its date.',
   hata: 'GitHub issues, release notes and official documentation about exactly this error and version. Find the known cause and fix.',
 };
 
-const RESEARCH_SCHEMA = obj({
+const RESEARCH_FIELDS = {
   answer: S,
   findings: list(obj({ finding: S, url: S, date: S, opened: { type: 'boolean' }, changes_decision: S })),
   rules: list(S),
   still_unknown: list(S),
-});
-export interface Research {
+};
+export interface Research extends Partial<DesignPart> {
   answer: string;
   findings: { finding: string; url: string; date: string; opened: boolean; changes_decision: string }[];
   rules: string[];
@@ -321,6 +331,10 @@ export interface ResearchCache {
   who: string;
   result: Research;
   links: Record<string, LinkState>;
+  /** The second one, who looked into the same question apart. */
+  second?: { who: string; result: Research; links: Record<string, LinkState> };
+  /** Each one's answer to the other, once. */
+  argued?: { who: string; result: Argued }[];
 }
 
 const cacheFile = (dir: string, kind: ResearchKind, q: string) =>
@@ -400,54 +414,130 @@ export async function linkState(url: string, get: typeof fetch = publicGet): Pro
   return 'bakilamadi';
 }
 
-export async function researchStep(ctx: StepContext, kind: ResearchKind, question: string, o: { dir?: string; get?: typeof fetch } = {}): Promise<StepResult> {
+export interface ResearchOptions {
+  dir?: string;
+  get?: typeof fetch;
+  /** Today's lists and real screens for a design question; asked for only when a model will really look. */
+  trend?: () => Promise<TrendPack>;
+  /** How many pictures `trend` will bring, for the plan that is shown first. */
+  pictures?: number;
+}
+
+export async function researchStep(ctx: StepContext, kind: ResearchKind, question: string, o: ResearchOptions = {}): Promise<StepResult> {
   const dir = o.dir ?? RESEARCH_DIR;
   const res: StepResult = { ok: true, planned: [], files: [], lines: [] };
   let c = freshResearch(kind, question, dir);
+  const secondOf = (first: Worker): Worker | undefined => {
+    try {
+      const w = ctx.dispatcher.pick('research_second', { avoidFamily: first.family, notModel: first.model });
+      return w.model !== first.model ? w : undefined;
+    } catch (e) {
+      if (!(e instanceof PolicyError)) throw e;
+      return undefined;
+    }
+  };
+  // One model answered alone last time; now that another one can, the question is worth asking again.
+  if (c && BY_TWO.includes(kind) && !c.second && secondOf(ctx.dispatcher.pick('research'))) c = undefined;
   if (c) res.lines.push(`bu soru ${c.at.slice(0, 10)} tarihinde araştırılmış; kayıtlı sonuç kullanıldı (model çağrısı yok)`);
   else {
-    const prompt = assemblePrompt({ stepTemplate: RESEARCH.replace('{WHERE}', WHERE[kind]).replace('{USES}', String(RESEARCH_WEB_USES)), compression: 'off', context: section('question', question) });
-    const p: Packet = { prompt, schema: RESEARCH_SCHEMA, timeoutMs: CALL_TIMEOUT_MS.medium, webUses: RESEARCH_WEB_USES };
-    const w = ctx.dispatcher.pick('research');
-    res.planned.push(plan(w, p, `en çok ${RESEARCH_WEB_USES} arama/sayfa; her biri okunan metni büyütür`));
+    const design = kind === 'tasarim';
+    const first = ctx.dispatcher.pick(kind === 'bilgi' ? 'research_quick' : 'research');
+    const eyes = [first];
+    if (BY_TWO.includes(kind)) {
+      const second = secondOf(first);
+      if (second) eyes.push(second);
+      if (eyes.length < 2) res.lines.push('ikinci araştırmacı yok: soruya tek model bakıyor');
+    }
+    const note = `en çok ${RESEARCH_WEB_USES} arama/sayfa; her biri okunan metni büyütür`;
+    const packet = (pack?: TrendPack): Packet => ({
+      prompt: assemblePrompt({
+        stepTemplate: `${RESEARCH.replace('{WHERE}', WHERE[kind]).replace('{USES}', String(RESEARCH_WEB_USES))}${design ? `\n\n${DESIGN.replace('{PICTURES}', pack?.shots.length ? `The pictures in this folder are\n  real screens of apps that do well now: ${pack.shots.map((s) => `${s.name} (${s.app}, ${s.why})`).join('; ')}. Open every one and judge what you\n  see: how much text, where the eye goes first, colours, icons, spacing. screens_seen lists the ones you opened.` : 'There are no pictures this time; screens_seen stays empty.')}` : ''}`,
+        compression: 'off', context: [section('question', question), pack ? section('what_rises', pack.text) : ''].filter(Boolean).join('\n\n'),
+      }),
+      schema: obj({ ...RESEARCH_FIELDS, ...(design ? DESIGN_FIELDS : {}) }), timeoutMs: CALL_TIMEOUT_MS.medium, webUses: RESEARCH_WEB_USES + (pack?.shots.length ?? 0),
+      ...(pack?.shots.length ? { images: pack.shots.map((s) => ({ file: s.file, name: s.name })) } : {}),
+    });
+    const shown = packet();
+    res.planned.push(...eyes.map((w) => plan(w, shown, `${note}${design && o.pictures ? `; ${o.pictures} ekran görüntüsü` : ''}`)));
+    if (design && eyes.length > 1) res.planned.push(...eyes.map((w) => plan(w, shown, 'ötekine itiraz, bir kez')));
     if (!ctx.go) return res;
-    const runId = ctx.store.createRun({ mode: 'research', title: question.slice(0, 80), budgetCalls: 1 });
-    const a = await ask(ctx, runId, w, p, 'research');
-    if (!a.ok) return { ...res, ok: false, lines: [`✗ ${a.reason}`] };
-    const result = a.output as Research;
-    const urls = [...new Set(result.findings.map((f) => f.url))];
-    const states = await Promise.all(urls.map((u) => linkState(u, o.get)));
-    c = { kind, question, at: new Date().toISOString(), who: a.who, result, links: Object.fromEntries(urls.map((u, i) => [u, states[i]])) };
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(cacheFile(dir, kind, question), JSON.stringify(c, null, 2));
+    const pack = design ? await o.trend?.() : undefined;
+    if (pack?.missing.length) res.lines.push(`cevap vermeyen kaynak: ${pack.missing.join(', ')}`);
+    const p = packet(pack);
+    const runId = ctx.store.createRun({ mode: 'research', title: question.slice(0, 80), budgetCalls: eyes.length * (design ? 2 : 1) });
+    const found = await Promise.all(eyes.map(async (w, i) => {
+      const a = await ask(ctx, runId, w, p, i ? 'research-2' : 'research');
+      if (!a.ok) return { ok: false as const, reason: a.reason, w };
+      const result = a.output as Research;
+      const urls = [...new Set(result.findings.map((f) => f.url))];
+      const states = await Promise.all(urls.map((u) => linkState(u, o.get)));
+      return { ok: true as const, w, who: a.who, result, links: Object.fromEntries(urls.map((u, n) => [u, states[n]])) };
+    }));
+    for (const f of found) if (!f.ok) res.lines.push(`✗ ${f.reason}${eyes.length > 1 ? ' (öteki araştırmacıyla sürüyor)' : ''}`);
+    const good = found.filter((f) => f.ok);
+    if (!good.length) return { ...res, ok: false };
+    for (const g of good) {
+      const unseen = (pack?.shots ?? []).filter((s) => !g.result.screens_seen?.some((x) => x.includes(s.name)));
+      if (unseen.length) res.lines.push(`${g.who} şu ekranlara bakmadı: ${unseen.map((s) => s.name).join(', ')}`);
+    }
+    c = { kind, question, at: new Date().toISOString(), who: good[0].who, result: good[0].result, links: good[0].links, ...(good[1] ? { second: { who: good[1].who, result: good[1].result, links: good[1].links } } : {}) };
+    if (design && good.length > 1) {
+      const answers = await Promise.all(good.map((g, i) => ask(ctx, runId, g.w, {
+        prompt: assemblePrompt({ stepTemplate: ARGUE, compression: 'off', context: [section('question', question), section('your_answer', researchBody(g.result)), section('other_answer', researchBody(good[1 - i].result))].join('\n\n') }),
+        schema: ARGUE_SCHEMA, timeoutMs: CALL_TIMEOUT_MS.medium,
+      }, `research-argue-${i + 1}`)));
+      for (const a of answers) if (!a.ok) res.lines.push(`✗ ${a.reason} (itiraz turu)`);
+      c.argued = answers.flatMap((a) => (a.ok ? [{ who: a.who, result: a.output as Argued }] : []));
+    }
+    // Half an answer is used now but not kept for a month.
+    if (good.length === eyes.length && (!design || good.length < 2 || c.argued?.length === 2)) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(cacheFile(dir, kind, question), JSON.stringify(c, null, 2));
+    }
   }
   if (!ctx.go) return res;
-  const dead = c.result.findings.filter((f) => c.links[f.url] === 'acilmiyor');
-  if (dead.length) res.lines.push(`${dead.length} bulgunun linki açılmıyor; sayfaya ayrıca işaretlendi, karara temel alma`);
-  res.files.push(save(ctx.repo, `arastirma-${kind}.md`, researchText(c)));
-  if (dead.length && dead.length === c.result.findings.length) return { ...res, ok: false, lines: [...res.lines, '✗ hiçbir kaynağın linki açılmıyor; bu araştırmaya dayanma'] };
-  if (kind === 'tasarim' && c.result.rules.length) res.files.push(save(ctx.repo, 'tasarim.md', `# Tasarım kuralları\n\nKaynak: ${DOCS_DIR}/arastirma-tasarim.md (${c.at.slice(0, 10)})\n\n${bullets(c.result.rules)}`));
+  const parts = [{ who: c.who, result: c.result, links: c.links }, ...(c.second ? [c.second] : [])];
+  const all = parts.flatMap((x) => x.result.findings.map((f) => x.links[f.url]));
+  const dead = all.filter((s) => s === 'acilmiyor').length;
+  if (dead) res.lines.push(`${dead} bulgunun linki açılmıyor; sayfaya ayrıca işaretlendi, karara temel alma`);
+  res.files.push(save(ctx.repo, `arastirma-${kind}.md`, researchText(c, parts)));
+  if (dead && dead === all.length) return { ...res, ok: false, lines: [...res.lines, '✗ hiçbir kaynağın linki açılmıyor; bu araştırmaya dayanma'] };
+  if (kind !== 'tasarim') return res;
+  if (c.argued?.length) res.files.push(save(ctx.repo, 'tasarim-yonleri.md', `# Tasarım yönleri\n\nİki model ayrı araştırdı, sonra birbirine itiraz etti. Üç yön seç, her birini gerçek ekran olarak yap, kullanıcı birini seçsin.\n\n${c.argued.map((a) => `# ${a.who}\n\n${arguedText(a.result)}`).join('\n\n')}`));
+  const rules = [...new Set(c.argued?.length ? c.argued.flatMap((a) => a.result.rules) : parts.flatMap((x) => x.result.rules))];
+  if (rules.length) {
+    // The owner's choice is theirs: a new research never wipes it out.
+    const file = path.join(ctx.repo, DOCS_DIR, 'tasarim.md');
+    const old = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    if (CHOSEN.test(old)) res.files.push(save(ctx.repo, 'tasarim-yeni-kurallar.md', `# Yeni araştırmanın kuralları\n\nYön seçilmişti; ${DOCS_DIR}/tasarim.md değiştirilmedi. Uyanı oraya elle al.\n\n${bullets(rules)}`));
+    else res.files.push(save(ctx.repo, 'tasarim.md', `# Tasarım kuralları\n\nKaynak: ${DOCS_DIR}/arastirma-tasarim.md (${c.at.slice(0, 10)})\n\n${bullets(rules)}`));
+  }
   return res;
 }
 
-function researchText(c: ResearchCache): string {
+/** One answer without its author, for the argument and for the page. */
+function researchBody(r: Research, links: Record<string, LinkState> = {}): string {
   const row = (f: Research['findings'][number]) => {
-    const state = c.links[f.url];
+    const state = links[f.url];
     const seen = state === 'acilmiyor' ? 'LİNK AÇILMIYOR' : `${f.opened ? 'sayfa okundu' : 'yalnız arama özeti'}${state === 'bakilamadi' ? ', link denetlenemedi' : ''}`;
     return `- ${f.finding}\n  Etkisi: ${f.changes_decision}\n  ${f.url} (${[f.date, seen].filter(Boolean).join(', ')})`;
   };
+  return `${r.answer}
+
+## Bulgular
+${r.findings.map(row).join('\n') || '- yok'}
+${r.rules.length ? `\n## Kurallar\n${bullets(r.rules)}\n` : ''}${r.directions ? `\n${designText(r as DesignPart)}\n` : ''}
+## Hâlâ bilinmeyen
+${bullets(r.still_unknown) || '- yok'}`;
+}
+
+function researchText(c: ResearchCache, parts: { who: string; result: Research; links: Record<string, LinkState> }[]): string {
   return `# Araştırma (${c.kind})
 
 Soru: ${c.question}
-Tarih: ${c.at.slice(0, 10)} · ${c.who}
+Tarih: ${c.at.slice(0, 10)}
 
-${c.result.answer}
-
-## Bulgular
-${c.result.findings.map(row).join('\n') || '- yok'}
-${c.result.rules.length ? `\n## Kurallar\n${bullets(c.result.rules)}\n` : ''}
-## Hâlâ bilinmeyen
-${bullets(c.result.still_unknown) || '- yok'}`;
+${parts.map((x) => `# ${x.who}\n\n${researchBody(x.result, x.links)}`).join('\n\n')}`;
 }
 
 // ── Plan check ──────────────────────────────────────────────────────────────
@@ -470,6 +560,8 @@ in <agreement>, <plan>, <decisions>, <design_rules> and <repo_map>. Find every p
   against it is a gap ("owner" decides).
 - Rules numbered K1, K2, ... are each proven by a test that carries the number: report one that no test
   could decide, or that holds two rules at once, unless it is marked "(denenemez)".
+- What is in scope must be finished work for real users: a missing empty, loading, error, offline or
+  first-launch state of a screen is a gap, and so is a text where an icon, picture or movement would do.
 - Look for contradictions, for work nobody needs in the first version, and for rules whose examples
   do not follow from them.
 - <answers>, when there, is the planner's reply to gaps found earlier. A gap whose answer holds is
@@ -535,6 +627,9 @@ the size and the moment. Look at every picture, then judge them against <plan> a
 - Report what a first-time user would trip over: unreadable or cut text, overlaps, unclear next step,
   a missing state, wrong language, a screen that does not do what the plan says, a generic look where
   the rules ask for something specific.
+- Ask of every text: would an icon, a picture, a colour or a movement tell it better? If so it is an
+  issue, and "fix" says what to show instead. Leave unclear icons, money, deleting and consent in words.
+- Would this screen look at home among today's best apps of its kind? If not, name what gives it away.
 - "rule" is the design rule or plan line it breaks, or "readability" / "usability".
 - blocks = the user cannot go on or misunderstands; should_fix = clearly worse; minor = polish.
 - Describe only what is visible. No praise, no taste without a rule. An empty list is a fine answer.

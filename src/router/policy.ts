@@ -101,8 +101,7 @@ export function pickAccount(
       const p5 = usedNow(l?.primary, now);
       const p7 = usedNow(l?.secondary, now);
       // A real reading near the cap blocks the account like a recorded rate limit does.
-      const full = (p5 ?? 0) >= PRIMARY_FULL || (p7 ?? 0) >= SECONDARY_FULL;
-      return { id, p5, p7, limited: full || usage.rateLimitedSince(id, cooldownSince), t5h: usage.agentUsageSince(id, h(5)).tokens, t7d: usage.agentUsageSince(id, h(24 * 7)).tokens };
+      return { id, p5, p7, limited: full(l, now) || usage.rateLimitedSince(id, cooldownSince), t5h: usage.agentUsageSince(id, h(5)).tokens, t7d: usage.agentUsageSince(id, h(24 * 7)).tokens };
     })
     .filter((a) => !a.limited)
     // Accounts with a real reading come first (it includes use outside the factory); an unknown
@@ -113,6 +112,17 @@ export function pickAccount(
   const pct = best.p5 === undefined ? '' : `, limit 5h ${best.p5}% · 7d ${best.p7 ?? '?'}%`;
   return { agentId: best.id, reason: `pool pick ${best.id} (5h ${best.t5h} tok, 7d ${best.t7d} tok${pct})` };
 }
+
+/** No room left in one of the account's own windows. */
+export const full = (l: LimitReading | undefined, now = new Date()): boolean => (usedNow(l?.primary, now) ?? 0) >= PRIMARY_FULL || (usedNow(l?.secondary, now) ?? 0) >= SECONDARY_FULL;
+/** When the windows that are full now have opened again (ms); undefined when none is full. */
+export const opensAgain = (l: LimitReading | undefined, now = new Date()): number | undefined => {
+  const at = [(usedNow(l?.primary, now) ?? 0) >= PRIMARY_FULL && l!.primary!.resetsAt, (usedNow(l?.secondary, now) ?? 0) >= SECONDARY_FULL && l!.secondary!.resetsAt].filter((x) => x !== false);
+  return at.length ? Math.max(...at) * 1000 : undefined;
+};
+/** Nearly used up: another account that does the job equally well goes first. */
+export const tight = (l: LimitReading | undefined, now = new Date()): boolean => (usedNow(l?.primary, now) ?? 0) >= TIGHT || (usedNow(l?.secondary, now) ?? 0) >= TIGHT;
+const TIGHT = 80;
 
 /** Percent of a window at which an account is treated as full. */
 export const PRIMARY_FULL = 95;
