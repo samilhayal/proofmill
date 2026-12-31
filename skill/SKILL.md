@@ -51,14 +51,23 @@ Never save before the user has seen it. If they later say "let 3 Opus argue over
 
 A new app or an unclear idea starts here. Clear, small work skips it.
 
-1. **Understand.** Ask questions with choices, your suggestion first with its reason in one sentence. One topic at a time; the next question
-   depends on the last answer. The order: for whom and at what moment, what they should feel, how much money and time, what must never happen, examples they love.
-   Do not ask what you can find out or decide yourself. Go on until the user says yes; say back in two sentences what you understood.
+1. **Understand.** `docs/proofmill/questions.md` lists the branches that have to be settled (`new` creates it; otherwise copy it from `{{home}}/templates/web/docs/proofmill/questions.md`). Ask in rounds: only the questions whose
+   answer the others depend on now, at most four at once, each with choices and your suggestion first with its reason, so that "yes" is enough to accept them all.
+   - Never ask what you can find out (look it up: "found") or what is yours to decide ("decided"; tell them in the agreement). The user is asked about taste, people, money, limits and what must not happen.
+   - After the first round say in one sentence what you think they really want and how sure you are, in percent. Go on until you are above 90 and no branch is silently assumed.
+   - Listen for what sounds like it should be wanted and not like it is: "everybody has it", "it would be professional". Ask what they would miss if it were not there.
+   - A vague answer ("modern", "easy", "for everyone") gets one more question: an example, a number, or one real person. When two answers do not fit together, say so and let them choose.
+   - Write each branch down as it is settled: `- money (user): free, no ads`. `plan-check` refuses to start while one is missing. If the user says "enough, you decide", settle the rest yourself as "decided" and list those in the agreement.
 2. **Research.** `research --repo D --kind idea "one question"`: similar products, complaints in forums and stores, open source, skills.
+   **How do the ones they love do it?** When the user names an app or a site, or research finds one that does a part very well: `study --repo D --from <https address | file | folder> --look "words,from,its,code" "how does … work, and why do people come back to it?"`.
+   The engine opens the public pages on a phone size, sees what they ask their server for, searches the code for your words, and one model explains the behaviour (`study-….md`). One narrow question at a time; `--look` takes the English words a programmer would use (`streak,freeze,share`).
+   Take the idea and do it our own way; never copy code, texts, names or artwork. Only public pages, or programs the user may examine; never pass a sign-in or a protection. Packed programs (.exe, .apk) are not read.
    For idea and design two models research apart; for plain facts (version, price, list) use `--kind facts`, which goes to a cheap model. Results are kept for 30 days. Code and skills that turn up are only read, never installed; code without a licence is not taken. `trend` shows what is rising today (spends no tokens): the user first, then the trend, but never decide without looking at it.
 3. **A mentor without mercy.** First write your own idea to a file: the answer everybody would give (now forbidden), three directions that really
    differ (one from an unrelated field), "nobody uses this, because…" and your answer to it. Then `idea --repo D [--research F] --mine F "idea"`:
    the voices from the setup (with one membership, three sessions with different views) first write blind, then object without seeing who wrote what. Call a weak idea weak.
+   Each voice also ends with an honest verdict (build, change, drop), where we may be fooling ourselves, and the cheapest test for it. Pass the verdicts on as they are, also when they hurt and also when they are against you. If one says "drop" or "change",
+   the user decides before anything else is done; a test that costs a day comes before weeks of building.
    Take the `still_disagree` items to the user as choices. The new direction must answer: what sets this apart from every other app?
    **The list of needs.** Once the idea is clear, `needs --repo D "idea"` (with `--feature` for more work on an existing app): two models write apart what this work needs and what
    counts as good, one joins the lists, the other objects. Show the list and the objections in the same message as the agreement; after their yes, `--approved`. If the user wants

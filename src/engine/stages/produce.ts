@@ -114,6 +114,14 @@ async function settleDispute(t: TaskRun, claims: string[], failures: string[]): 
   return { upheld: true, reason: said(out.reason) };
 }
 
+const MAX_TRIED = 4;
+
+/** For a worker who was not there: it finds the half-done files, but not why the earlier tries failed. */
+function triedBefore(t: TaskRun): string {
+  const rows = t.report.steps.filter((s) => /^produce-\d+$/.test(s.step) && !s.ok && /check\(s\) failed/.test(s.note)).slice(-MAX_TRIED);
+  return rows.length ? P.section('already_tried', `These tries did not pass. Do not repeat one unless you know what was missing in it.\n${rows.map((s, i) => `${i + 1}. ${s.note}`).join('\n')}`) : '';
+}
+
 export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { produced: Checked }> {
   const { o } = t;
   let maxRounds = 1 + (t.risk === 'high' ? 3 : 2);
@@ -149,6 +157,7 @@ export async function produce(t: TaskRun): Promise<{ stop: StageResult } | { pro
       t.acceptance.length ? P.section('acceptance_tests', t.acceptance.map((f) => `## ${f}\n${t.readTest(f)}`).join('\n\n')) : '',
       design,
       feedback ? P.section('failures', feedback) : '',
+      triedBefore(t),
       P.section('repo_map', t.map()),
     ].filter(Boolean).join('\n\n');
     const full = `${assemblePrompt({ stepTemplate: round === 0 ? P.PRODUCE : P.FIX, skills, context })}${round === 0 && begun ? `\n\n${TAKEOVER}` : ''}`;

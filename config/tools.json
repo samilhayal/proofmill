@@ -10,5 +10,19 @@
       "exeSha256": "1c77cb560e75d738160303c9c6fbc66332cc763d8b2e789428edecb2237fc44e",
       "license": "MIT"
     }
+  },
+  "npm": {
+    "impeccable": {
+      "version": "4.13.22",
+      "license": "Apache-2.0",
+      "packages": {
+        "impeccable": "sha512-9LP2G5G3kbJnDDaDOHMyeN8zcXYvOwrcQkiD2Z4u6C+W5rGFPAuCSdFY3O6QROlSpht+w3Uj45n5ymXDmSFaxA==",
+        "@impeccable/cli-windows-x64": "sha512-kdheKYI1FHZNvQOamG/Pjb2Bbs5jg1L9Nuyc8dsxIF9ttJpP4EkZg88gtRegUZ6k/giNQzkKGT9IG+0H3VvWFw==",
+        "@impeccable/cli-linux-x64": "sha512-4/h2PKqdFbVR/617trOTVfnKxrp4lUDfwMkOzAKh3CuTAkU07LnQLlR0JbYBwDBMERKr66M3Io8Ia43Esn1SNQ==",
+        "@impeccable/cli-darwin-x64": "sha512-707QVopkhb4+6EyjRpoYRYmVojaI0PoQGCMxKND3CUcomhU0Ajt2EoNHBZbz3zEITY6Rwm2D0TbLeq0M1RUVyw==",
+        "@impeccable/cli-linux-arm64": "sha512-8qqjZC0CSJpt5KWOjIk1YVmLW+GIf4XI5+U8SWQFvImAMf2gPSb6S+7uDQEXOcYx1iNkPvu2IUIKiBb7kj631g==",
+        "@impeccable/cli-darwin-arm64": "sha512-eFTZ9zjcP6PhEIflXPh3JD8PQKcoyrgjsG6d2ravHxt7Edo/3rXxnuI1Ng2WJAplNrJWzZ0YoS/0W7p9l7Bwgw=="
+      }
+    }
   }
 }

@@ -201,7 +201,7 @@ The same words, except `usage`, `accounts` and `blocked`, set the models of one 
 After setup the user types `proofmill: ` followed by their idea in the chat, and the agent follows
 [skill/SKILL.md](../skill/SKILL.md). If the skill is not installed, read that file and follow it; `{{home}}` in it is the full path of this repository.
 
-The flow: questions → research → idea debate → one-page agreement (the user's last approval) → plan → plan check →
+The flow: questions → research → study of what the user loves → idea debate with an honest verdict → one-page agreement (the user's last approval) → plan → plan check →
 design direction → parts (tests, code, review) → robot user → finished-product check → scores → delivery.
 
 ### A new web app
@@ -221,6 +221,8 @@ node src/cli.ts play --repo <dir>
 
 Before `plan-check`, fill in these files and commit them; tasks read them from the starting commit:
 
+- `docs/proofmill/questions.md`: what has to be settled before planning, one line each: `- money (user): free, no ads`. In the brackets stands how
+  it was settled: `user`, `found`, `decided` or `not needed`. `plan-check` does not start while one is missing.
 - `docs/proofmill/agreement.md`: the agreement.
 - `docs/proofmill/plan.md`: the plan. Number each rule as `- K1: an empty title is refused`, one testable thing per rule.
   Mark a rule no test can decide as `- K7 (untestable): ...`; it is then left out of the count.
@@ -246,6 +248,9 @@ behaviour first. If it is not clear what to work on, `play`, `ready` and `score`
 sizes, names for screen readers, touch targets, time to the first picture, few words per screen, and the screens for first launch, empty, waiting, error and offline. The
 last five need robot flows with fixed names (`state-first-opening`, `state-empty`, `state-loading`, `state-error`, `state-offline`); a flow makes the state itself with
 `{"net": "slow" | "fail" | "offline"}`. Then icon, page or app identity, a privacy page, and store pictures for a phone app. Network and empty states, store and privacy can be left out with a written reason.
+
+With the optional design detector (`tools --install`; [Impeccable](https://www.npmjs.com/package/impeccable), Apache-2.0, a fixed and checked version) `ready` also looks for the signs of a screen nobody designed: gradient text, cards in cards,
+pale or tiny text, and similar. A sign the design wants is left out with a reason in `proofmill.play.json`: `"design": {"allow": {"overused-font": "the brand font"}}`. Without the detector nothing is claimed about it.
 
 `leftovers` settles what the reviews found but did not fix. One model reads each finding against today's code: already gone, never true, to be fixed, not worth it, or a question for the owner.
 It can close one only with a line from that file, which the engine checks; otherwise the finding becomes a part for `team`. It is fixed when a test with its number failed before the work and passes
@@ -348,8 +353,10 @@ All of them run as `node src/cli.ts <command>`.
 | `adopt` `--repo D [--save]` | Brings an existing app under the same checks | no |
 | `trends` `[--genre games] [--like "words"]` | What rises now in the App Store, on Product Hunt, GitHub and Hacker News, saved daily; with `--like` also screens of similar apps | no |
 | `research --repo D --kind idea\|plan\|design\|bug\|facts [--like "words"] [--genre games] "question"` | Web research with sources. Idea and design: two models apart; design looks at real screens, needs `--like` | yes |
+| `study` `--repo D --from <https address \| file \| folder> [--look "words,in,its,code"] "question"` | How one part of an existing product works: the engine looks at its public pages or files, one model explains the behaviour. No sign-in, nothing is sent, copied pieces are taken out | yes, once |
+| `tools [--install]` | Shows or installs the optional design detector | no |
 | `directions` `--repo D` | Opens the design directions in `docs/proofmill/directions/*.html` on a phone and takes their pictures | no |
-| `idea --repo D [--research F] [--mine F] "idea"` | Models write the idea blind, then argue | yes |
+| `idea --repo D [--research F] [--mine F] "idea"` | Models write the idea blind, then argue; each ends with an honest verdict | yes |
 | `plan-check --repo D [--plan F] [--answers F]` | Checks the plan; `--answers` is your reply to its findings | yes |
 | `run quick\|feature\|debug --repo D [--base REF] [--risk low\|medium\|high] [--size S\|M\|L] [--rules K1,K2] [--ui] [--by chat\|worker] "request"` | Takes one task from start to finish | yes |
 | `done --repo D --task N "report"` | Hands the chat's code back to the waiting task | no |
@@ -450,3 +457,4 @@ Before sharing a copy, scan it for your own traces: `node scripts/own-traces.mjs
 - With one membership, a separate session of the same family does the review; two families are stronger.
 - On Windows only one Codex account at a time can run commands; the others write tests and review.
 - For phone apps the robot user tests only the web version.
+- `study` sees what a visitor without an account sees, and text files. It does not open packed programs (.exe, .apk). Use it only for what you may examine; many sites forbid automated visits in their terms.

@@ -103,6 +103,8 @@ export async function readyCheck(repo: string, o: { say?: (l: string) => void; p
     robot = r;
     add('robot', 'Robot: every screen size, accessibility, opening speed', r.ok, r.ok ? `${r.shots.length} screens, no problems` : `${r.problems.length} problems: ${r.problems.slice(0, 4).join(' | ')}`);
     const c = (() => { try { return loadPlay(repo); } catch { return undefined; } })();
+    const allowed = c?.design?.allow ?? {};
+    if (r.tells) add('design-signs', 'No signs of a template in the design', !r.tells.length, r.tells.length ? `${r.tells.length} kind(s): ${r.tells.slice(0, 5).join(' | ')}. Fix them, or name the one the chosen direction wants in ${PLAY_FILE}: "design": {"allow": {"name": "reason"}}` : `none of the known ones${Object.keys(allowed).length ? `; wanted here: ${Object.entries(allowed).map(([k, why]) => `${k} (${why})`).join(', ')}` : ''}`);
     add('few-words', 'Words per screen are measured', !!c?.words, c?.words ? `at most ${c.words.max} words` : `no limit; ${PLAY_FILE}: "words": {"max": 45}`);
     for (const [id, label] of STATES) {
       const f = c?.flows.find((x) => x.name === id);

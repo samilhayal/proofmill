@@ -158,13 +158,16 @@ test('m1: an unreadable structured answer is asked again before giving up', asyn
 });
 
 test('m1: the same failure twice stops the fix rounds and asks the owner', async () => {
+  const prompts: string[] = [];
   const { report, calls } = await run('feature', BASE_FILES, {
     acceptance: acceptanceHandler,
-    produce: (c) => { write(c.cwd, 'slug.mjs', "export const slug = (s) => s.trim();\n"); return { text: 'done' }; },
+    produce: (c) => { prompts.push(c.prompt); write(c.cwd, 'slug.mjs', "export const slug = (s) => s.trim();\n"); return { text: 'done' }; },
   });
   assert.equal(report.status, 'beklemede');
   assert.deepEqual(calls, ['acceptance', 'produce-0', 'produce-1', 'plan-return']);
   assert.ok(report.asks.some((a) => /same failure repeated/.test(a)));
+  assert.doesNotMatch(prompts[0], /<already_tried>/);
+  assert.match(prompts[1], /<already_tried>[\s\S]*1\. 1 check\(s\) failed[\s\S]*the worker said: done/, 'a worker who was not there learns what was tried');
 });
 
 test('m1: a task over its token cap gets no further rounds', async () => {

@@ -14,6 +14,9 @@ import { detect } from './setup/detect.ts';
 import { hasSettings, projectFile, readSettings, settingsFor, SETUP, SettingsError, writerFor } from './setup/settings.ts';
 import { foundLines, projectModels, runSetup } from './setup/setup.ts';
 import { buildRepoMap } from './context/repomap.ts';
+import { studyStep } from './engine/study.ts';
+import { BRANCHES, openBranches, QUESTIONS_FILE } from './engine/questions.ts';
+import { detector, installDetector } from './play/tells.ts';
 import { ideaStep, lookStep, makeStep, planCheckStep, type MakeItem, researchStep, type ResearchKind, type StepContext, type StepResult } from './engine/steps.ts';
 import { paper } from './papers.ts';
 import { play, PLAY_DIR, PLAY_FILE } from './play/play.ts';
@@ -549,6 +552,38 @@ async function cmdResearch(args: string[]): Promise<void> {
   await step(opt.repo, opt, (c) => researchStep(c, opt.kind as ResearchKind, words, { pictures: 8, trend: () => trendPack({ like: opt.like, genre }) }));
 }
 
+/**
+ * proofmill study --repo DIR --from <https address | file | folder> [--look "words,in,the,code"] [--dry] "question"
+ * How does one part of an existing product work? Looks from outside, then one model explains it.
+ */
+async function cmdStudy(args: string[]): Promise<void> {
+  const { opt, words } = parse(args, STEP_FLAGS);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'from', 'look', ...STEP_FLAGS]);
+  if (!words || !opt.from) throw new TaskError('usage: proofmill study --repo <dir> --from <https address | file | folder> [--look "words,to,find,in,its,code"] [--dry] "which part, and what you want to know"');
+  const look = [...new Set((opt.look ?? '').split(',').map((x) => x.trim()).filter((x) => x.length > 2))].slice(0, 12);
+  await step(opt.repo, opt, async (c) => {
+    try {
+      return await studyStep(c, opt.from, words, look);
+    } catch (e) {
+      if (e instanceof PolicyError) throw e;
+      throw new TaskError(`study: ${(e as Error).message.split('\n')[0]}`);
+    }
+  });
+}
+
+/** proofmill tools [--install]: the optional helper that finds the signs of a template on the screens. */
+function cmdTools(args: string[]): void {
+  const { opt } = parse(args, ['install']);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['install']);
+  if ('install' in opt) {
+    try {
+      console.log(`✓ ${installDetector()}`);
+    } catch (e) {
+      throw new TaskError((e as Error).message);
+    }
+  } else console.log(detector() ? '✓ design detector: installed' : '· design detector: not installed; install it with: proofmill tools --install (about 30 MB, only into Proofmill\'s own folder)');
+}
+
 /** A kind of app by name or by the store's number; undefined = the whole store. */
 function genreOf(word: string | undefined): number | undefined {
   if (word === undefined) return undefined;
@@ -576,6 +611,9 @@ async function cmdPlanCheck(args: string[]): Promise<void> {
   await step(opt.repo, opt, (c) => {
     const plan = readIf(path.resolve(c.repo, opt.plan ?? 'docs/proofmill/plan.md'));
     if (!plan?.trim()) throw new TaskError('no plan found; write docs/proofmill/plan.md or pass --plan FILE');
+    const open = openBranches(c.repo);
+    if (open?.length) throw new TaskError(`not settled in ${QUESTIONS_FILE}: ${open.map((b) => `${b} (${BRANCHES[b]})`).join('; ')}. Ask the user, find it out or decide it, and write how: "- ${open[0]} (user|found|decided|not needed): ..."`);
+    if (!open) console.log(`  no ${QUESTIONS_FILE}: whether everything was asked cannot be checked`);
     const rules = planRules(plan);
     console.log(rules.length ? `  numbered rules: ${rules.length}${rules.some((r) => r.untestable) ? `, untestable: ${rules.filter((r) => r.untestable).map((r) => r.id).join(', ')}` : ''}` : '  the plan has no numbered rules; the test of a rule not written as "- K1: ..." cannot be followed');
     return planCheckStep(c, plan, { decisions: decisionsSection(c.repo), answers: opt.answers ? readFileSync(opt.answers, 'utf8') : undefined, agreement: readIf(path.join(c.repo, paper(c.repo, 'agreement'))), design: readIf(path.join(c.repo, paper(c.repo, 'design'))), repoMap: buildRepoMap({ cwd: c.repo, maxTokens: 3_000 }).text });
@@ -1082,6 +1120,8 @@ switch (cmd) {
   case 'new': cmdNew(rest); break;
   case 'idea': await cmdIdea(rest); break;
   case 'research': await cmdResearch(rest); break;
+  case 'study': await cmdStudy(rest); break;
+  case 'tools': cmdTools(rest); break;
   case 'trend': await cmdTrend(rest); break;
   case 'plan-check': await cmdPlanCheck(rest); break;
   case 'continue': await cmdResume(rest); break;
@@ -1102,7 +1142,7 @@ switch (cmd) {
   case 'tasks': cmdTasks(rest); break;
   case 'limit': cmdLimit(rest); break;
   default:
-    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | plan-check | play | look (each with --repo DIR) | needs --repo DIR | models --repo DIR | make --repo DIR --kind <image|text> | check --repo DIR | gates --repo DIR | tasks --repo DIR | limit --repo DIR | continue --repo DIR | rules --repo DIR | leftovers --repo DIR | github --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | review | run <quick|feature|debug> ...>');
+    console.log('usage: proofmill <setup | status | doctor | new DIR --title NAME | idea | research | study | plan-check | play | look (each with --repo DIR) | needs --repo DIR | models --repo DIR | make --repo DIR --kind <image|text> | check --repo DIR | gates --repo DIR | tasks --repo DIR | limit --repo DIR | continue --repo DIR | rules --repo DIR | leftovers --repo DIR | github --repo DIR | deliver --repo DIR | team --repo DIR | done --repo DIR --task N "report" | skills [sync] | tools [--install] | review | run <quick|feature|debug> ...>');
     process.exitCode = cmd ? 1 : 0;
 }
 } catch (e) {

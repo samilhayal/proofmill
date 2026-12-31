@@ -13,6 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Locator, Page } from 'playwright';
 import { resolveInvocation } from '../tools/output.ts';
+import { detector, scan, tellLines, type Tell } from './tells.ts';
 import { layoutFaults, textLoad } from './layout.ts';
 import { productOf } from './product.ts';
 
@@ -54,6 +55,8 @@ export interface PlayConfig {
    * a legal text), which are not counted. Without this the count is only a note.
    */
   words?: { max: number; allow?: string[] };
+  /** Signs of a template the chosen direction wants all the same, each with its reason. */
+  design?: { allow: Record<string, string> };
   /** Random taps per seed and size; 0 turns the bot off. */
   bot?: { taps?: number; seeds?: number };
   /**
@@ -82,10 +85,13 @@ export interface PlayResult {
   notes: string[];
   shots: string[];
   taps: number;
+  /** Signs of a screen nobody designed; absent when the detector is not installed or was not asked. */
+  tells?: string[];
 }
 
 const STEP_MS = 5_000;
 const START_MS = 60_000;
+const TELLS_MS = 60_000;
 
 export function loadPlay(repo: string): PlayConfig {
   const file = path.join(repo, PLAY_FILE);
@@ -97,6 +103,7 @@ export function loadPlay(repo: string): PlayConfig {
   if (c.open !== undefined && !/^\/(?!\/)/.test(c.open)) bad('"open" must be a path such as "/" on the started app');
   if (!Array.isArray(c.flows) || !c.flows.length) bad('needs at least one flow');
   if (c.words !== undefined && !(Number.isInteger(c.words?.max) && c.words.max > 0 && (c.words.allow ?? []).every((x) => typeof x === 'string'))) bad('"words" needs "max", a whole number, and may have "allow", a list of CSS places');
+  if (c.design !== undefined && !(c.design && typeof c.design.allow === 'object' && c.design.allow && Object.values(c.design.allow).every((x) => typeof x === 'string' && x.trim().length > 5))) bad('"design" needs "allow": the name of a sign and the reason it is wanted, such as {"overused-font": "the brand font"}');
   const known = ['tap', 'type', 'press', 'expect', 'gone', 'reload', 'keeps', 'wait', 'shot', 'open', 'net'];
   for (const f of c.flows) {
     if (!f.name || !Array.isArray(f.steps)) bad('every flow needs a name and steps');
@@ -110,7 +117,7 @@ export function loadPlay(repo: string): PlayConfig {
   return c;
 }
 
-async function loadPlaywright(repo: string): Promise<typeof import('playwright')> {
+export async function loadPlaywright(repo: string): Promise<typeof import('playwright')> {
   const from = createRequire(path.join(repo, 'package.json'));
   for (const name of ['playwright', '@playwright/test', 'playwright-core']) {
     let file: string;
@@ -125,11 +132,11 @@ async function loadPlaywright(repo: string): Promise<typeof import('playwright')
   throw new Error('playwright is not installed in this project: npm install -D playwright');
 }
 
-async function launch(pw: typeof import('playwright')): Promise<Browser> {
+export async function launch(pw: typeof import('playwright'), args: string[] = []): Promise<Browser> {
   const why: string[] = [];
   for (const channel of ['chrome', 'msedge', undefined]) {
     try {
-      return await pw.chromium.launch({ channel, headless: true });
+      return await pw.chromium.launch({ channel, headless: true, args });
     } catch (e) {
       why.push((e as Error).message.split('\n')[0]);
     }
@@ -137,7 +144,7 @@ async function launch(pw: typeof import('playwright')): Promise<Browser> {
   throw new Error(`no browser could be started: ${why.join(' | ')}`);
 }
 
-const freePort = () => new Promise<number>((done, fail) => {
+export const freePort = () => new Promise<number>((done, fail) => {
   const s = createNetServer();
   s.once('error', fail);
   s.listen(0, '127.0.0.1', () => {
@@ -443,6 +450,46 @@ export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean
   const sizes = (o.whole ? Object.keys(SIZES) : USUAL) as Size[];
   const shots: string[] = [];
   let taps = 0;
+  let tells: string[] | undefined;
+  /** Every screen the flows reach, once more in a browser of its own: the detector reads the page that is open. */
+  const lookForTells = async (): Promise<string[] | undefined> => {
+    const file = detector();
+    if (!file) {
+      w.notes.add('signs of a template were not looked for: the design detector is not installed (proofmill tools --install)');
+      return undefined;
+    }
+    const port = await freePort();
+    const own = await launch(pw, [`--remote-debugging-port=${port}`]);
+    const found: { screen: string; tells: Tell[] }[] = [];
+    const until = Date.now() + TELLS_MS;
+    try {
+      for (const [i, f] of c.flows.entries()) {
+        if (Date.now() > until) {
+          w.notes.add(`signs of a template: ${c.flows.length - i} flow(s) were not looked at, the time was up`);
+          break;
+        }
+        const net = { now: 'ok' as Net, at: 0 };
+        const context = await own.newContext({ viewport: SIZES.phone, hasTouch: true, isMobile: true, locale: LOCALE, serviceWorkers: 'block' });
+        // Faults of the flow itself were already counted; here they only end it.
+        const quiet = new Watch(app.origin, {});
+        try {
+          await quiet.guard(context, () => f.name, c.allowWritesTo ?? [], net);
+          const page = await context.newPage();
+          await page.goto(app.origin + (c.open ?? '/'), { waitUntil: 'load', timeout: START_MS });
+          const shot = async (name: string) => { found.push({ screen: `${f.name}/${name}`, tells: await scan(file, port) }); };
+          for (const s of f.steps) await runStep(page, s, { at: f.name, w: quiet, net, shot });
+          await shot('end');
+        } catch (e) {
+          w.notes.add(w.clean(`signs of a template: ${f.name} was not looked at to its end: ${(e as Error).message.split('\n')[0]}`));
+        } finally {
+          await context.close();
+        }
+      }
+    } finally {
+      await own.close().catch(() => {});
+    }
+    return found.length ? tellLines(found, c.design?.allow) : undefined;
+  };
   try {
     browser = await launch(pw);
     const b = browser;
@@ -502,11 +549,12 @@ export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean
     }
     // Three pages at a time: quick without starving the app or the machine.
     await Promise.all(Array.from({ length: 3 }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
+    if (o.whole) tells = await lookForTells();
   } finally {
     await browser?.close().catch(() => {});
     app.stop();
   }
   w.countWords();
   if (product && !o.config) writeFileSync(path.join(out, SHOTS_OF), product);
-  return { ok: !w.problems.size, problems: [...w.problems].sort(), notes: [...w.notes].sort(), shots: shots.sort(), taps };
+  return { ok: !w.problems.size, problems: [...w.problems].sort(), notes: [...w.notes].sort(), shots: shots.sort(), taps, ...(tells ? { tells } : {}) };
 }

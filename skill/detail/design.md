@@ -15,6 +15,10 @@ Required for every new app with a screen. Trends change all the time: decide fro
 5. Write the choice into `design.md`: `Chosen direction: <name>`. Without this line the engine does not start screen work. Copy the colour, type, motion and
    touch rules of the chosen direction into the same file and commit it.
 
+**Signs of a template.** `tools` shows whether the design detector is there; if not, ask the user once and install it with `tools --install` (about 30 MB, only into Proofmill's own folder, no tokens).
+`ready` then looks at every screen the flows reach for known signs: gradient text, cards in cards, pale text, tiny type, purple by default. Fix them. If the chosen direction really wants one, say why in
+`proofmill.play.json`: `"design": {"allow": {"overused-font": "it is the brand's font"}}`; never allow one only to get past `ready`.
+
 **Few words.** For every text ask: could an icon, picture, colour, number or motion say this? Only these stay text: an icon whose meaning is unclear,
 money, deleting, permissions. An icon always has a name for screen readers. The robot counts words per screen (`proofmill.play.json`: `"words": {"max": 45}`);
 set apart a place meant for reading with `"allow": ["article"]`, do not raise the limit.

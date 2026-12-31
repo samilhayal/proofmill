@@ -41,7 +41,7 @@ async function withStep(answers: Record<string, unknown>, fn: (c: StepContext, c
 }
 const idea = { obvious: ['liste'], eyes: [{ who: 'Emekli Ayla', wants: 'sakinlik' }], directions: [], why_nobody_uses_it: 'k', what: 'w', why_now: 'n', hook: 'h', first_minute: 'f', comes_back_because: 'c', smallest_version: ['s'], not_in_first_version: [], biggest_risk: 'r', cheapest_test_of_risk: 't', owner_decisions: [] };
 
-const voice = (name: string) => (call: WorkerCall) => (call.prompt.includes('<your_answer>') ? { objections: [{ to: 'x', objection: 'o', evidence: 'e' }], taken: [], changed_my_mind: 'm', still_disagree: [{ question: 'Üyelik olsun mu?', options: ['evet', 'hayır'], mine: 'hayır', why: 'y' }], improved: { ...idea, what: `${name}-son` } } : { ...idea, what: `${name}-ilk` });
+const voice = (name: string) => (call: WorkerCall) => (call.prompt.includes('<your_answer>') ? { objections: [{ to: 'x', objection: 'o', evidence: 'e' }], taken: [], changed_my_mind: 'm', still_disagree: [{ question: 'Üyelik olsun mu?', options: ['evet', 'hayır'], mine: 'hayır', why: 'y' }], fooling: [{ bias: 'one good example', words: 'my friend loved it', test: 'ask five strangers' }], mistake_if: 'nobody returns', verdict: 'change', verdict_why: 'no reason to return', improved: { ...idea, what: `${name}-son` } } : { ...idea, what: `${name}-ilk` });
 
 test('idea: two families answer apart, then argue once over every answer; a missing one is reported', async () => {
   await withStep({ idea_gpt: voice('gpt'), idea_gemini: voice('gemini') }, async (c, calls) => {
@@ -59,7 +59,8 @@ test('idea: two families answer apart, then argue once over every answer; a miss
     assert.doesNotMatch(others, /gpt-ilk/);
     assert.doesNotMatch(others, /^## (gpt|gemini|claude)|agy|codex/m, 'nobody is told who wrote what');
     assert.match(r.lines.join(), /without agreement.*Üyelik olsun mu/);
-    assert.match(readFileSync(path.join(c.repo, 'docs/proofmill/argument-gpt.md'), 'utf8'), /gpt-son/);
+    assert.match(r.lines.join(), /honest verdict: change \(no reason to return\).*one good example.*ask five strangers/);
+    assert.match(readFileSync(path.join(c.repo, 'docs/proofmill/argument-gpt.md'), 'utf8'), /Honest verdict: change[\s\S]*mistake if: nobody returns[\s\S]*gpt-son/);
     assert.ok(calls.every((x) => x.call.toolFree));
   });
   await withStep({ idea_gpt: idea }, async (c, calls) => {

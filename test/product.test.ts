@@ -167,6 +167,10 @@ test('finished product: everything measured is there, and the look belongs to th
     const r = await readyCheck(dir, { play: async () => good });
     assert.equal(r.ok, true, JSON.stringify(r.lines.filter((l) => l.state === 'eksik')));
     assert.equal(readyNow(dir)?.ok, true);
+    assert.ok(!r.lines.some((l) => l.id === 'design-signs'), 'without the detector nothing is claimed');
+    const signs = async (tells: string[]) => (await readyCheck(dir, { play: async () => ({ ...good, tells }) })).lines.find((l) => l.id === 'design-signs')?.state;
+    assert.equal(await signs(['gradient-text: x']), 'eksik');
+    assert.equal(await signs([]), 'tamam');
     writeFileSync(path.join(dir, 'docs/proofmill/plan.md'), '- K1: toplar\n- not\n');
     assert.equal(readyNow(dir), undefined, 'a changed plan asks for a new check');
     writeFileSync(path.join(dir, 'index.html'), `${SITE['index.html']} yeni`);
