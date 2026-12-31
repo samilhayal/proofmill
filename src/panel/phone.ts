@@ -41,7 +41,7 @@ export const phonesIn = (now = Date.now()): number => read()?.phones.filter((p) 
 
 /** A new password also throws out every phone that is in. */
 export async function setPassword(password: unknown): Promise<void> {
-  if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > 200 || new Set(password).size < 5) throw new SettingsError(`şifre en az ${MIN_PASSWORD} karakter olmalı ve tahmin edilmemeli; üç dört ilgisiz kelime iyi olur`);
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > 200 || new Set(password).size < 5) throw new SettingsError(`the password needs at least ${MIN_PASSWORD} characters and must be hard to guess; three or four unrelated words work well`);
   const salt = randomBytes(16).toString('hex');
   write({ salt, hash: (await stretch(password, salt)).toString('hex'), wrong: 0, until: 0, phones: [] });
 }
@@ -121,7 +121,7 @@ export function tailscale(): Outside | undefined {
       child.stderr.on('data', more);
       child.on('error', (e) => on({ error: e.message }));
       let ended = false;
-      child.on('close', () => { if (!ended) on({ error: text.trim().split('\n').at(-1)?.slice(0, 200) || 'adres kapandı' }); });
+      child.on('close', () => { if (!ended) on({ error: text.trim().split('\n').at(-1)?.slice(0, 200) || 'the address closed' }); });
       const stop = () => { ended = true; child.kill(); process.removeListener('exit', stop); };
       process.on('exit', stop);
       return stop;

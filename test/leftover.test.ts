@@ -90,13 +90,13 @@ test('an answer of a model the owner does not allow is dropped, counted, and tha
 
 // ── This computer or the code ──
 test('signs of a sick computer are told from ordinary failures', () => {
-  assert.match(faultIn('could not run vitest: spawnSync vitest ENOENT', 1)!, /^program bulunamadı/);
+  assert.match(faultIn('could not run vitest: spawnSync vitest ENOENT', 1)!, /^program not found/);
   assert.notEqual(faultIn('getaddrinfo ENOTFOUND a.example', 1), faultIn('getaddrinfo ENOTFOUND b.example', 1), 'another address is another failure');
   assert.notEqual(faultIn('read ECONNRESET', 1), faultIn('getaddrinfo ENOTFOUND a.example', 1));
   assert.match(faultIn("'vitest' is not recognized as an internal or external command", 1)!, /^program/);
   assert.match(faultIn('sh: 1: vitest: not found', 127)!, /^program/);
-  assert.match(faultIn('Error: ENOSPC: no space left on device', 1)!, /^disk dolu/);
-  assert.match(faultIn('getaddrinfo ENOTFOUND registry.npmjs.org', 1)!, /ağ/);
+  assert.match(faultIn('Error: ENOSPC: no space left on device', 1)!, /^disk full/);
+  assert.match(faultIn('getaddrinfo ENOTFOUND registry.npmjs.org', 1)!, /network/);
   for (const plain of ['AssertionError: expected 404 not found', "Cannot find module './a.js'", 'page: user not found\n1 failed', 'ENOENT: no such file or directory, open a.json']) assert.equal(faultIn(plain, 1), undefined, plain);
 });
 
@@ -185,7 +185,7 @@ test('sorting: one call for all, the code goes along, and what was sorted is not
     const [a, b, c] = leftovers(p.store);
     const prompts: string[] = [];
     const calls: string[] = [];
-    const d = scripted({ 'kalan-': (call) => { prompts.push(call.prompt); return { output: { findings: [answer(a.tag, 'gone', { quote: 'const max = 40;' }), answer(b.tag, 'fix', { testable: false })] } }; } }, calls);
+    const d = scripted({ 'leftovers-': (call) => { prompts.push(call.prompt); return { output: { findings: [answer(a.tag, 'gone', { quote: 'const max = 40;' }), answer(b.tag, 'fix', { testable: false })] } }; } }, calls);
     const ctx = { repo: p.repo, store: p.store, dispatcher: d, go: true };
     const r = await leftoverStep(ctx, { head: 'h1', producerFamily: 'gpt' });
     assert.equal(r.ok, false, 'one finding got no answer');
@@ -218,7 +218,7 @@ test('only files of the project are shown: a moved one is followed, a link out o
     symlinkSync(out, path.join(p.repo, 'bag'), 'junction');
     p.add('taşınan'); p.add('bağ', 'medium', 'bag/gizli.txt');
     let prompt = '';
-    await leftoverStep({ repo: p.repo, store: p.store, go: true, dispatcher: scripted({ 'kalan-': (c) => { prompt = c.prompt; return { output: { findings: [] } }; } }) }, { head: 'h', producerFamily: 'gpt' });
+    await leftoverStep({ repo: p.repo, store: p.store, go: true, dispatcher: scripted({ 'leftovers-': (c) => { prompt = c.prompt; return { output: { findings: [] } }; } }) }, { head: 'h', producerFamily: 'gpt' });
     assert.match(prompt, /### yeni\.js/);
     assert.ok(!prompt.includes('BU GORUNMEMELI'));
   } finally { gone(out); p.end(); }
@@ -267,8 +267,8 @@ test('command: the owner closes one with a reason, and a dry run calls no model'
     assert.match(cli('--dry'), /dry run: no model called/);
     assert.match(cli('--close', tag), /usage/);
     assert.match(cli('--close', tag, '--why', 'x', '--dry'), /usage/);
-    assert.match(cli('--fix', tag, '--why', 'kısalt'), /kalan\.json/);
-    assert.ok(existsSync(path.join(repo, '.proofmill', 'kalan.json')));
-    assert.match(cli('--close', tag, '--why', 'böyle kalsın'), /bilerek bırakıldı[\s\S]*böyle kalsın/);
+    assert.match(cli('--fix', tag, '--why', 'kısalt'), /leftovers\.json/);
+    assert.ok(existsSync(path.join(repo, '.proofmill', 'leftovers.json')));
+    assert.match(cli('--close', tag, '--why', 'böyle kalsın'), /left on purpose[\s\S]*böyle kalsın/);
   } finally { gone(repo); p.end(); }
 });

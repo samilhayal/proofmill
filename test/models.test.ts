@@ -23,13 +23,13 @@ const said = (line: string, find = MACHINE) => propose(find, change(find, {}, li
 test('levels: known models are placed; one nobody placed counts as strong', () => {
   assert.deepEqual(['haiku', 'gpt-6.1-terra', 'gpt-6-luna', 'sonnet', 'gpt-6.2-sol', 'gemini-helium-medium', 'opus', 'gpt-6.3-astra', 'gemini-4-neon-medium', 'gpt-9-nova'].map(levelOf), [0, 0, 0, 1, 1, 1, 2, 2, 2, 2]);
   assert.deepEqual(['gemini-4-neon-low', 'gpt-9-nova-low', 'gemini-helium-low'].map(levelOf), [2, 2, 0], 'low effort does not make a strong model light');
-  assert.match(refusal({ ceiling: 'sonnet:medium' }, { model: 'sonnet' })!, /belirsiz efor/, 'without an effort nobody knows what would run');
+  assert.match(refusal({ ceiling: 'sonnet:medium' }, { model: 'sonnet' })!, /or unknown/, 'without an effort nobody knows what would run');
   assert.deepEqual([looser('opus', 'sonnet'), looser('sonnet', 'sonnet:medium'), looser(undefined, 'sonnet'), looser('sonnet:low', 'sonnet:medium'), looser('opus', undefined)], [true, true, true, false, false]);
   assert.equal(refusal({ ceiling: 'gpt-6.2-sol:medium' }, { model: 'sonnet', effort: 'medium' }), undefined);
-  assert.match(refusal({ ceiling: 'gpt-6.2-sol:medium' }, { model: 'sonnet', effort: 'high' })!, /daha yüksek ya da belirsiz efor/);
-  assert.match(refusal({ ceiling: 'gpt-6.2-sol:medium' }, { model: 'gemini-helium-high' })!, /daha yüksek ya da belirsiz efor/);
-  assert.match(refusal({ ceiling: 'gpt-6.2-sol' }, { model: 'opus', effort: 'low' })!, /üst sınırın/);
-  assert.match(refusal({ ban: ['Astra'] }, { model: 'gpt-7-astra' })!, /yasak/, 'a later one with the same name too');
+  assert.match(refusal({ ceiling: 'gpt-6.2-sol:medium' }, { model: 'sonnet', effort: 'high' })!, /effort above the ceiling .* or unknown/);
+  assert.match(refusal({ ceiling: 'gpt-6.2-sol:medium' }, { model: 'gemini-helium-high' })!, /effort above the ceiling .* or unknown/);
+  assert.match(refusal({ ceiling: 'gpt-6.2-sol' }, { model: 'opus', effort: 'low' })!, /above the ceiling/);
+  assert.match(refusal({ ban: ['Astra'] }, { model: 'gpt-7-astra' })!, /banned/, 'a later one with the same name too');
 });
 
 test('a banned model and anything above the ceiling is in no job, also not as a backup', () => {
@@ -39,13 +39,13 @@ test('a banned model and anything above the ceiling is in no job, also not as a 
   const low = said('sinir=gpt-6.2-sol:medium').policy;
   assert.ok(all(low).every((u) => levelOf(u.model) <= 1 && u.effort !== 'high'), JSON.stringify(all(low)));
   assert.equal(said('sinir=sol:medium').answers.ceiling?.endsWith('-sol:medium'), true, 'a short name is enough');
-  assert.throws(() => said('yasakmodel=astra kritik=gpt:gpt-6.3-astra'), /kullanılamaz, "astra" yasak/);
-  assert.throws(() => said('sinir=sonnet test=claude:opus'), /üst sınırın/);
-  assert.throws(() => said('sinir=sonnet yedek=claude:opus'), /üst sınırın/);
-  assert.throws(() => said('sinir=gpt-6'), /birden çok modele uyuyor/);
-  assert.throws(() => said('sinir=sonnet:maximum'), /efor low, medium/);
-  assert.throws(() => said('yasakmodel=opsu'), /geçen model yok/);
-  assert.throws(() => propose([CLAUDE, { ...CODEX, models: ['gpt-6.3-astra'] }], { ban: ['astra'] }), /GPT: bütün modelleri yasak/);
+  assert.throws(() => said('yasakmodel=astra kritik=gpt:gpt-6.3-astra'), /cannot be used, "astra" is banned/);
+  assert.throws(() => said('sinir=sonnet test=claude:opus'), /above the ceiling/);
+  assert.throws(() => said('sinir=sonnet yedek=claude:opus'), /above the ceiling/);
+  assert.throws(() => said('sinir=gpt-6'), /fits several models/);
+  assert.throws(() => said('sinir=sonnet:maximum'), /effort must be low, medium/);
+  assert.throws(() => said('yasakmodel=opsu'), /no model has/);
+  assert.throws(() => propose([CLAUDE, { ...CODEX, models: ['gpt-6.3-astra'] }], { ban: ['astra'] }), /GPT: all its models are banned/);
   // A ban outlives the model: a machine that no longer lists it can still be set up.
   assert.deepEqual(propose([CLAUDE], { ban: ['astra'] }).answers.ban, ['astra']);
   assert.deepEqual(rungs(said('sinir=haiku yedek=claude:haiku', [CLAUDE, CODEX]).policy, 'produce_medium'), ['codex gpt-6.1-terra low', 'claude haiku medium', 'codex gpt-6.1-terra medium'], 'a backup keeps its account when its family has no everyday model left');
@@ -65,13 +65,13 @@ test('critical work, backups, texts and pictures go to the model that was chosen
   assert.equal(rungs(said('kritik=claude:opus guvenlik=gemini').policy, 'review_security')![0], 'agy gemini-helium-medium');
   const row = (line: string, id: string, find = MACHINE) => jobTable(said(line, find)).find((r) => r.id === id)!.who;
   assert.match(row('', 'gorsel'), /^GPT · gpt-6\.1-terra/);
-  assert.match(row('', 'metin'), /bu sohbet/);
+  assert.match(row('', 'metin'), /this chat/);
   assert.match(row('metin=claude', 'metin'), /sonnet/);
-  assert.equal(row('gorsel=yok', 'gorsel'), 'kapalı');
+  assert.equal(row('gorsel=yok', 'gorsel'), 'off');
   assert.equal(said('gorsel=yok').policy.roles.image, undefined);
-  assert.equal(row('', 'gorsel', [CLAUDE, AGY]), 'çizebilen hesap yok');
-  assert.throws(() => said('gorsel=claude'), /yapamaz/);
-  assert.match(settingsLines(said('sinir=sonnet:medium yasakmodel=opus')).join('\n'), /Üst sınır.*sonnet:medium\nHiç kullanılmayacak modeller: opus/);
+  assert.equal(row('', 'gorsel', [CLAUDE, AGY]), 'no account can draw');
+  assert.throws(() => said('gorsel=claude'), /cannot do/);
+  assert.match(settingsLines(said('sinir=sonnet:medium yasakmodel=opus')).join('\n'), /Ceiling.*sonnet:medium\nModels never used: opus/);
 });
 
 async function project(fn: (repo: string, say: string[], run: (words?: string, save?: boolean) => Promise<void>) => Promise<void>) {
@@ -89,7 +89,7 @@ async function project(fn: (repo: string, say: string[], run: (words?: string, s
 test('one project gets its own table; setup and other projects keep theirs', async () => {
   await project(async (repo, lines, run) => {
     await run();
-    assert.match(lines.join('\n'), /seçim yapılmadı/);
+    assert.match(lines.join('\n'), /Nothing was chosen/);
     await run('kritik=claude:opus');
     assert.ok(!existsSync(projectFile(repo)), 'nothing is saved unasked');
     await run('kritik=claude:opus yasakmodel=astra', true);
@@ -102,7 +102,7 @@ test('one project gets its own table; setup and other projects keep theirs', asy
     assert.deepEqual(settingsFor(repo).blockedProjects, readSettings().blockedProjects);
     await run('test=gemini', true);
     assert.equal(settingsFor(repo).answers.set?.kritik, 'claude:opus', 'a later change sits on the earlier ones');
-    await assert.rejects(run('kota=claude:bol'), /yalnız kurulumda/);
+    await assert.rejects(run('kota=claude:bol'), /only in the setup/);
   });
 });
 
@@ -112,17 +112,17 @@ test('what setup rules out later holds for a project chosen earlier; so does a t
     const s = readSettings();
     writeSettings({ ...s, answers: { ...s.answers, ban: ['opus'], ceiling: 'gpt-6.2-sol:medium' } }); // the table itself still names stronger ones
     for (const at of [repo, undefined]) assert.ok(all(settingsFor(at).policy).every((u) => levelOf(u.model) <= 1 && u.effort !== 'high'), String(at));
-    await assert.rejects(run('yasakmodel=-opus'), /yalnız kurulum kaldırır/);
+    await assert.rejects(run('yasakmodel=-opus'), /only the setup lifts/);
     writeSettings({ ...s, answers: { ...s.answers, ceiling: 'sonnet:medium' } });
-    for (const w of ['sinir=opus', 'sinir=yok', 'sinir=sonnet']) await assert.rejects(run(w), /yalnız düşürebilir/, w);
-    await assert.rejects(run('kritik=claude:sonnet sinir=haiku:low'), /üst sınırın/, 'a choice above the new ceiling is said, not dropped');
+    for (const w of ['sinir=opus', 'sinir=yok', 'sinir=sonnet']) await assert.rejects(run(w), /can only lower/, w);
+    await assert.rejects(run('kritik=claude:sonnet sinir=haiku:low'), /above the ceiling/, 'a choice above the new ceiling is said, not dropped');
     await run('kritik=claude:haiku sinir=haiku:low', true);
     assert.ok(all(settingsFor(repo).policy).every((u) => levelOf(u.model) === 0));
     assert.equal(settingsFor(repo).answers.ceiling, 'haiku:low');
     writeSettings({ ...s, accounts: s.accounts.filter((a) => a.id !== 'agy') });
     assert.ok(all(settingsFor(repo).policy).every((u) => u.agent !== 'agy'), 'an account taken out of setup is gone here too');
     writeFileSync(projectFile(repo), '{');
-    assert.throws(() => settingsFor(repo), /okunamıyor/);
+    assert.throws(() => settingsFor(repo), /cannot be read/);
   });
 });
 

@@ -62,6 +62,5 @@ Then open your chat and say:
 ## More
 
 [The guide](docs/guide.md) has every command, setting and limit. [The decisions](docs/adr/README.md) tell why it works this way.
-The page and the reports speak Turkish for now; the commands are in English.
 
 If you like the idea, a ⭐ helps others find it.

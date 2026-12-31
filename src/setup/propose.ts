@@ -1,7 +1,7 @@
 // From what was found and what the owner said to a full policy, and back to a table a person can
 // read. Pure: the same input always gives the same settings.
 
-import { setupChoice, setupKey, usageLevel } from '../words.ts';
+import { setupChoice, setupKey, shown, usageLevel } from '../words.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,20 +24,20 @@ export const loadModels = (): ModelTable => JSON.parse(readFileSync(MODELS, 'utf
 
 /** The jobs a person hands out; each covers one or more policy roles. */
 export const JOBS: { id: string; label: string; roles: (role: string) => boolean }[] = [
-  { id: 'kod', label: 'Kod yazma', roles: (r) => r.startsWith('produce_') },
-  { id: 'kritik', label: 'Kritik iş (yüksek riskli kod)', roles: (r) => r === 'produce_high' || r === 'review_security' },
-  { id: 'test', label: 'Testler ve robot senaryoları', roles: (r) => r === 'acceptance_tests' },
-  { id: 'denetim', label: 'Kod denetimi', roles: (r) => r.startsWith('review_of_') || r === 'factory_self_review' },
-  { id: 'guvenlik', label: 'Güvenlik denetimi (riskli işte)', roles: (r) => r === 'review_security' },
-  { id: 'ikinci', label: 'İkinci göz (plan, test, denetim)', roles: (r) => r === 'second_eye' },
-  { id: 'fikir', label: 'Fikir tartışması', roles: (r) => r.startsWith('idea_') },
-  { id: 'arastirma', label: 'Fikir, tasarım ve plan araştırması', roles: (r) => r === 'research' || r === 'research_second' },
-  { id: 'bilgi', label: 'Basit bilgi arama (sürüm, fiyat, liste)', roles: (r) => r === 'research_quick' },
-  { id: 'bekci', label: 'Gece nöbeti (durum kontrolü)', roles: (r) => r === 'watch' },
-  { id: 'plan', label: 'Plan denetimi', roles: (r) => r === 'plan_check' },
-  { id: 'ekran', label: 'Ekran görüntüsü değerlendirme', roles: (r) => r === 'look' },
-  { id: 'metin', label: 'Uygulamanın yazıları', roles: (r) => r === 'text' },
-  { id: 'gorsel', label: 'Resim çizme', roles: (r) => r === 'image' },
+  { id: 'kod', label: 'Writing code', roles: (r) => r.startsWith('produce_') },
+  { id: 'kritik', label: 'Critical work (high-risk code)', roles: (r) => r === 'produce_high' || r === 'review_security' },
+  { id: 'test', label: 'Tests and robot flows', roles: (r) => r === 'acceptance_tests' },
+  { id: 'denetim', label: 'Code review', roles: (r) => r.startsWith('review_of_') || r === 'factory_self_review' },
+  { id: 'guvenlik', label: 'Security review (risky work)', roles: (r) => r === 'review_security' },
+  { id: 'ikinci', label: 'Second eye (plan, tests, review)', roles: (r) => r === 'second_eye' },
+  { id: 'fikir', label: 'Idea argument', roles: (r) => r.startsWith('idea_') },
+  { id: 'arastirma', label: 'Research for idea, design and plan', roles: (r) => r === 'research' || r === 'research_second' },
+  { id: 'bilgi', label: 'Looking up facts (version, price, list)', roles: (r) => r === 'research_quick' },
+  { id: 'bekci', label: 'Night watch (status check)', roles: (r) => r === 'watch' },
+  { id: 'plan', label: 'Plan check', roles: (r) => r === 'plan_check' },
+  { id: 'ekran', label: 'Judging screenshots', roles: (r) => r === 'look' },
+  { id: 'metin', label: 'Texts of the app', roles: (r) => r === 'text' },
+  { id: 'gorsel', label: 'Drawing pictures', roles: (r) => r === 'image' },
 ];
 
 export const FAMILY_NAME: Record<Family, string> = { claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' };
@@ -71,31 +71,31 @@ interface Pick {
 /** "claude:opus*3+gpt" → who does the job, checked against what this machine has. */
 function readPicks(job: string, value: string, have: Map<Family, string[]>, table: ModelTable, refused: (model: string) => string | undefined = () => undefined, allowed?: string): Pick[] {
   const def = JOBS.find((j) => j.id === job);
-  if (!def) throw new SettingsError(`"${job}" diye bir iş yok; işler: ${JOBS.map((j) => j.id).join(', ')}`);
+  if (!def) throw new SettingsError(`there is no job "${shown(job)}"; jobs: ${JOBS.map((j) => shown(j.id)).join(', ')}`);
   const picks = value.split('+').map((one): Pick => {
     const m = /^([a-z]+)(?::([\w.-]+))?(?:\*(\d))?$/.exec(one.trim());
-    if (!m) throw new SettingsError(`${job}: "${one}" anlaşılmadı; biçim: aile, aile:model ya da aile:model*3`);
+    if (!m) throw new SettingsError(`${shown(job)}: "${one}" is not clear; write family, family:model or family:model*3`);
     const [, family, model, n] = m as unknown as [string, Family, string | undefined, string | undefined];
-    if (!have.has(family)) throw new SettingsError(`${job}: "${family}" kullanılan hesaplar arasında yok (${[...have.keys()].join(', ')})`);
-    if (job !== 'fikir' && !Object.keys(table.roles).some((r) => def.roles(r) && table.roles[r].wish.some((w) => w.startsWith(`${family}.`)))) throw new SettingsError(`${FAMILY_NAME[family]} bu işi yapamaz: ${def.label}`);
+    if (!have.has(family)) throw new SettingsError(`${shown(job)}: "${family}" is not among the accounts in use (${[...have.keys()].join(', ')})`);
+    if (job !== 'fikir' && !Object.keys(table.roles).some((r) => def.roles(r) && table.roles[r].wish.some((w) => w.startsWith(`${family}.`)))) throw new SettingsError(`${FAMILY_NAME[family]} cannot do this job: ${def.label}`);
     if (model && `${family}:${model}` === allowed) return { family, model, count: Number(n ?? 1) };
     const no = model && refused(model);
-    if (no) throw new SettingsError(`${job}: ${model} kullanılamaz, ${no}`);
-    if (model && !have.get(family)!.includes(model)) throw new SettingsError(`${job}: "${model}" bu hesapta yok; olanlar: ${have.get(family)!.join(', ')}`);
+    if (no) throw new SettingsError(`${shown(job)}: ${model} cannot be used, ${no}`);
+    if (model && !have.get(family)!.includes(model)) throw new SettingsError(`${shown(job)}: "${model}" is not in this account; there are: ${have.get(family)!.join(', ')}`);
     return { family, model, count: Number(n ?? 1) };
   });
   const total = picks.reduce((s, p) => s + p.count, 0);
-  if (total < 1 || total > MAX_AT_ONCE || picks.some((p) => p.count < 1)) throw new SettingsError(`${job}: aynı anda 1-${MAX_AT_ONCE} ajan olabilir`);
-  if (job !== 'fikir' && picks.length > 1) throw new SettingsError(`${job}: tek model seç; birkaç model yalnız fikir işinde`);
-  if (job !== 'fikir' && job !== 'kod' && total > 1) throw new SettingsError(`${job}: *${total} yalnız kod ve fikir işinde olur`);
+  if (total < 1 || total > MAX_AT_ONCE || picks.some((p) => p.count < 1)) throw new SettingsError(`${shown(job)}: 1-${MAX_AT_ONCE} agents at once`);
+  if (job !== 'fikir' && picks.length > 1) throw new SettingsError(`${shown(job)}: choose one model; several only for the idea`);
+  if (job !== 'fikir' && job !== 'kod' && total > 1) throw new SettingsError(`${shown(job)}: *${total} works only for code and idea`);
   return picks;
 }
 
 export function propose(found: Found[], a: Answers = {}, table: ModelTable = loadModels()): Settings {
   const ready = found.filter((f) => f.signedIn && f.models.length);
-  for (const id of a.use ?? []) if (!ready.some((f) => f.id === id)) throw new SettingsError(`"${id}" kullanılamıyor: ${found.some((f) => f.id === id) ? 'giriş yapılmamış' : 'bu bilgisayarda yok'}`);
+  for (const id of a.use ?? []) if (!ready.some((f) => f.id === id)) throw new SettingsError(`"${id}" cannot be used: ${found.some((f) => f.id === id) ? 'not signed in' : 'not on this computer'}`);
   const accounts = ready.filter((f) => (a.use ? a.use.includes(f.id) : !f.extra));
-  if (!accounts.length) throw new SettingsError('kullanılabilecek hesap yok');
+  if (!accounts.length) throw new SettingsError('there is no account to use');
   const limits = { ban: a.ban, ceiling: a.ceiling };
   // Medium is where work starts, unless the owner's ceiling is lower.
   const effort = a.ceiling && readCeiling(a.ceiling).effort === 'low' ? 'low' : 'medium';
@@ -108,14 +108,14 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
     // Two accounts of one family share the work, so only models both have count.
     if (!lists.length) continue;
     const common = lists[0].filter((m) => lists.every((l) => l.includes(m)));
-    if (!common.length) throw new SettingsError(`${FAMILY_NAME[family]} hesaplarının ortak modeli yok; birini çıkar: hesap=-${accounts.findLast((x) => x.family === family)!.id}`);
+    if (!common.length) throw new SettingsError(`${FAMILY_NAME[family]} accounts have no model in common; take one out: accounts=-${accounts.findLast((x) => x.family === family)!.id}`);
     const free = common.filter((m) => !refused(family, m));
-    if (!free.length) throw new SettingsError(`${FAMILY_NAME[family]}: bütün modelleri yasak ya da üst sınırın üstünde; sınırı değiştir ya da hesabı çıkar: hesap=-${accounts.findLast((x) => x.family === family)!.id}`);
+    if (!free.length) throw new SettingsError(`${FAMILY_NAME[family]}: all its models are banned or above the ceiling; change the ceiling or take the account out: accounts=-${accounts.findLast((x) => x.family === family)!.id}`);
     have.set(family, free);
   }
   for (const [f, u] of Object.entries(a.usage ?? {})) {
-    if (!FAMILIES.includes(f as Family)) throw new SettingsError(`"${f}" yok; aileler: ${FAMILIES.join(', ')}`);
-    if (!(typeof u === 'number' ? u > 0 && u <= 100 : LEVELS.includes(u as string))) throw new SettingsError(`${f}: kullanım koru, normal, bol ya da 1-100 arası bir sayı olmalı`);
+    if (!FAMILIES.includes(f as Family)) throw new SettingsError(`"${f}" is not known; families: ${FAMILIES.join(', ')}`);
+    if (!(typeof u === 'number' ? u > 0 && u <= 100 : LEVELS.includes(u as string))) throw new SettingsError(`${f}: usage must be save, normal, plenty or a number from 1 to 100`);
   }
   const usage = Object.fromEntries([...have.keys()].map((f) => [f, a.usage?.[f] ?? SUGGESTED_USAGE[f]])) as Partial<Record<Family, Usage>>;
   const byChat = !a.set?.kod || a.set.kod === 'sohbet';
@@ -193,7 +193,7 @@ export function propose(found: Found[], a: Answers = {}, table: ModelTable = loa
   };
 }
 
-export const HELP = 'örnekler: kod=claude:opus*3 · test=gemini · fikir=claude:opus*2+gpt · kritik=claude:opus · gorsel=gpt · metin=claude · yedek=gemini,claude · sinir=sonnet:medium · yasakmodel=opus · kota=claude:koru · hesap=+codex-ek · yasak=Proje1, Proje2';
+export const HELP = 'examples: code=claude:opus*3 · test=gemini · idea=claude:opus*2+gpt · critical=claude:opus · image=gpt · text=claude · backup=gemini,claude · ceiling=sonnet:medium · ban=opus · usage=claude:save · accounts=+codex-extra · blocked=Project1, Project2';
 
 /** One line of changes, as typed on the setup screen or passed to `setup`. */
 export function change(found: Found[], a: Answers, line: string): Answers {
@@ -204,7 +204,7 @@ export function change(found: Found[], a: Answers, line: string): Answers {
     // Project names may hold spaces, so that list takes the rest of the line.
     const names = /^(?:yasak|blocked)=(.*)$/su.exec(rest);
     const m = names ? ['', 'yasak', names[1], ''] : /^([a-z]+)=(\S+)\s*(.*)$/su.exec(rest);
-    if (!m) throw new SettingsError(`"${rest}" anlaşılmadı; ${HELP}`);
+    if (!m) throw new SettingsError(`"${rest}" is not clear; ${HELP}`);
     const key = setupKey(m[1]);
     const value = key === 'yasak' ? m[2] : setupChoice(m[2]);
     rest = m[3];
@@ -220,7 +220,7 @@ export function change(found: Found[], a: Answers, line: string): Answers {
       let ban = out.ban ?? [];
       for (const one of value.split(',').filter(Boolean)) {
         if (one.startsWith('-')) { ban = ban.filter((w) => w !== one.slice(1)); continue; }
-        if (!models.some((x) => x.toLowerCase().includes(one.toLowerCase()))) throw new SettingsError(`yasakmodel: adında "${one}" geçen model yok; olanlar: ${models.join(', ')}`);
+        if (!models.some((x) => x.toLowerCase().includes(one.toLowerCase()))) throw new SettingsError(`ban: no model has "${one}" in its name; there are: ${models.join(', ')}`);
         ban = [...new Set([...ban, one])];
       }
       out.ban = ban;
@@ -228,19 +228,19 @@ export function change(found: Found[], a: Answers, line: string): Answers {
       if (value === 'yok' || value === 'oneri') { delete out.ceiling; continue; }
       const [word, effort, more] = value.split(':');
       const hits = models.filter((x) => x === word).concat(models.filter((x) => x !== word && x.toLowerCase().includes(word.toLowerCase())));
-      if (!word || !hits.length || more !== undefined) throw new SettingsError(`sinir: "${value}" anlaşılmadı; biçim: model ya da model:efor. Modeller: ${models.join(', ')}`);
-      if (hits[0] !== word && new Set(hits.map(levelOf)).size > 1) throw new SettingsError(`sinir: "${word}" birden çok modele uyuyor; birini tam yaz: ${hits.join(', ')}`);
-      if (effort !== undefined && !isEffort(effort)) throw new SettingsError('sinir: efor low, medium, high ya da xhigh olmalı');
+      if (!word || !hits.length || more !== undefined) throw new SettingsError(`ceiling: "${value}" is not clear; write model or model:effort. Models: ${models.join(', ')}`);
+      if (hits[0] !== word && new Set(hits.map(levelOf)).size > 1) throw new SettingsError(`ceiling: "${word}" fits several models; write one in full: ${hits.join(', ')}`);
+      if (effort !== undefined && !isEffort(effort)) throw new SettingsError('ceiling: effort must be low, medium, high or xhigh');
       out.ceiling = `${hits[0]}${effort ? `:${effort}` : ''}`;
     } else if (key === 'yedek') {
       if (value === 'oneri') { delete out.backup; continue; }
       out.backup = value.split(',').map((one) => {
         const [family, model] = one.split(':');
         const mine = found.filter((f) => f.signedIn && f.family === family);
-        if (!mine.length) throw new SettingsError(`yedek: "${family}" yok; aileler: ${[...new Set(found.filter((f) => f.signedIn).map((f) => f.family))].join(', ')}`);
-        if (model && !mine.some((f) => f.models.includes(model))) throw new SettingsError(`yedek: "${model}" bu hesapta yok; olanlar: ${mine[0].models.join(', ')}`);
+        if (!mine.length) throw new SettingsError(`backup: no "${family}"; families: ${[...new Set(found.filter((f) => f.signedIn).map((f) => f.family))].join(', ')}`);
+        if (model && !mine.some((f) => f.models.includes(model))) throw new SettingsError(`backup: "${model}" is not in this account; there are: ${mine[0].models.join(', ')}`);
         const no = model && refusal({ ban: out.ban, ceiling: out.ceiling }, { model, effort: EFFORT_FREE });
-        if (no) throw new SettingsError(`yedek: ${model} kullanılamaz, ${no}`);
+        if (no) throw new SettingsError(`backup: ${model} cannot be used, ${no}`);
         return one;
       });
     } else if (key === 'kota') {
@@ -280,27 +280,27 @@ export function jobTable(s: Settings, noCommands: string[] = []): JobRow[] {
     }
   };
   const name = (r: Resolved) => `${FAMILY_NAME[familyOf(r.agentId)]} · ${r.model}${r.effort ? ` · ${r.effort}` : ''}`;
-  const chat = `${FAMILY_NAME[s.chat]} · bu sohbet`;
+  const chat = `${FAMILY_NAME[s.chat]} · this chat`;
   try {
     const worker = pick('produce_medium');
-    if (s.writer === 'isci' && !worker) throw new SettingsError('kod yazabilecek işçi yok: seçilen hesapların hiçbiri komut çalıştıramıyor');
+    if (s.writer === 'isci' && !worker) throw new SettingsError('no worker can write code: none of the chosen accounts can run commands');
     const writer: Family = s.writer === 'sohbet' ? s.chat : familyOf(worker!.agentId);
     return JOBS.map(({ id, label }): JobRow => {
       const spare = worker && pick('produce_medium', undefined, worker);
-      const team = worker ? `${s.parallel > 1 ? `aynı anda ${s.parallel} işçi` : 'sırayla'}: ${name(worker)}${spare ? `; sınır dolarsa ${name(spare)}` : ''}` : undefined;
-      if (id === 'kod') return s.writer === 'sohbet' ? { id, label, who: chat, ...(team ? { backup: `parçalı işte ${team}` } : {}) } : { id, label, who: name(worker!), backup: `parçalı işte ${team}` };
+      const team = worker ? `${s.parallel > 1 ? `${s.parallel} workers at once` : 'one after another'}: ${name(worker)}${spare ? `; if its limit is full ${name(spare)}` : ''}` : undefined;
+      if (id === 'kod') return s.writer === 'sohbet' ? { id, label, who: chat, ...(team ? { backup: `work in parts: ${team}` } : {}) } : { id, label, who: name(worker!), backup: `work in parts: ${team}` };
       if (id === 'kritik') {
         const by = writerFor(s, 'high');
         const high = by === 'isci' ? pick('produce_high') : undefined;
-        if (by === 'isci' && !high) return { id, label, who: 'kimse', warn: 'bu işi yapabilecek model yok; bu adım çalışmaz' };
+        if (by === 'isci' && !high) return { id, label, who: 'nobody', warn: 'no model can do this job; this step does not run' };
         const after = high && pick('produce_high', undefined, high);
-        return { id, label, who: high ? name(high) : chat, ...(after ? { backup: `yedek: ${name(after)}` } : {}) };
+        return { id, label, who: high ? name(high) : chat, ...(after ? { backup: `backup: ${name(after)}` } : {}) };
       }
       if (id === 'metin' || id === 'gorsel') {
         const maker = pick(id === 'metin' ? 'text' : 'image');
-        if (maker) return { id, label, who: `${name(maker)}${id === 'gorsel' ? ' · hesabın kendi resim aracı' : ''}` };
+        if (maker) return { id, label, who: `${name(maker)}${id === 'gorsel' ? ' · the account\'s own picture tool' : ''}` };
         const v = s.answers.set?.[id];
-        return { id, label, who: id === 'metin' || v === 'sohbet' ? `${chat}${id === 'gorsel' ? ', kendi aracıyla' : ''}` : v === 'yok' ? 'kapalı' : 'çizebilen hesap yok' };
+        return { id, label, who: id === 'metin' || v === 'sohbet' ? `${chat}${id === 'gorsel' ? ', with its own tool' : ''}` : v === 'yok' ? 'off' : 'no account can draw' };
       }
       if (id === 'fikir') {
         const voices = new Map<string, number>();
@@ -313,18 +313,18 @@ export function jobTable(s: Settings, noCommands: string[] = []): JobRow[] {
       if (id === 'ikinci') {
         const second = eye('second_eye');
         const chosen = s.answers.set?.ikinci?.split(':')[0] as Family | undefined;
-        return second ? { id, label, who: name(second), ...(chosen && chosen !== familyOf(second.agentId) ? { warn: `${FAMILY_NAME[chosen]} seçildi ama işi yazan ya da ilk denetleyen o` } : {}) } : { id, label, who: 'yok', warn: 'başka model yok: plana, testlere ve koda tek model bakar' };
+        return second ? { id, label, who: name(second), ...(chosen && chosen !== familyOf(second.agentId) ? { warn: `${FAMILY_NAME[chosen]} was chosen but writes the work or reviews it first` } : {}) } : { id, label, who: 'none', warn: 'no other model: one model looks at the plan, the tests and the code' };
       }
       const [role, avoid] = id === 'test' ? ['acceptance_tests', writer] : id === 'denetim' ? [`review_of_${writer}`, writer]
         : id === 'guvenlik' ? ['review_security', writer] : id === 'arastirma' ? ['research'] : id === 'bilgi' ? ['research_quick'] : id === 'bekci' ? ['watch'] : id === 'plan' ? ['plan_check', s.chat] : ['look', writer];
       const first = (id === 'guvenlik' ? eye(role) : undefined) ?? pick(role, avoid);
-      if (!first) return { id, label, who: 'kimse', warn: 'bu işi yapabilecek model yok; bu adım çalışmaz' };
+      if (!first) return { id, label, who: 'nobody', warn: 'no model can do this job; this step does not run' };
       const next = pick(role, avoid, first);
       const also = id === 'arastirma' ? pick('research_second', familyOf(first.agentId), undefined, first.model) : undefined;
       const wanted = s.answers.set?.[id]?.split(':')[0] as Family | undefined;
       return {
-        id, label, who: `${name(first)}${also ? ` + ${name(also)}` : ''}`, ...(next ? { backup: `yedek: ${name(next)}` } : {}),
-        ...(wanted && wanted !== familyOf(first.agentId) ? { warn: `${FAMILY_NAME[wanted]} seçildi ama ${id === 'plan' ? 'planı' : 'kodu'} o yazıyor; başka aile varken kimse kendini denetlemez` } : {}),
+        id, label, who: `${name(first)}${also ? ` + ${name(also)}` : ''}`, ...(next ? { backup: `backup: ${name(next)}` } : {}),
+        ...(wanted && wanted !== familyOf(first.agentId) ? { warn: `${FAMILY_NAME[wanted]} was chosen but it writes the ${id === 'plan' ? 'plan' : 'code'}; nobody reviews their own work while there is another family` } : {}),
       };
     });
   } finally {

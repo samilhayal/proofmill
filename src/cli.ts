@@ -15,7 +15,7 @@ import { hasSettings, projectFile, readSettings, settingsFor, SETUP, SettingsErr
 import { foundLines, projectModels, runSetup } from './setup/setup.ts';
 import { buildRepoMap } from './context/repomap.ts';
 import { ideaStep, lookStep, makeStep, planCheckStep, type MakeItem, researchStep, type ResearchKind, type StepContext, type StepResult } from './engine/steps.ts';
-import { DESIGN_FILE } from './engine/stages/produce.ts';
+import { paper } from './papers.ts';
 import { play, PLAY_DIR, PLAY_FILE } from './play/play.ts';
 import { ownDispatcher, secondEye } from './engine/dispatch.ts';
 import { deskDispatcher, handBack } from './engine/desk.ts';
@@ -36,7 +36,7 @@ import { nightPid, openPanel } from './panel/panel.ts';
 import { hasPassword, tailscale } from './panel/phone.ts';
 import { note, projects } from './panel/projects.ts';
 import { ensureNoPushHooks, linkNodeModules, openTaskWorktree, removeWorktree, resolveCommit } from './worktree/worktree.ts';
-import { firstNames } from './words.ts';
+import { commandWords, shown } from './words.ts';
 import { GENRES, today, trendPack } from './trend/trend.ts';
 import { makeGit } from './engine/task-run.ts';
 import { chainWarnings, readParts, resumeTeam, runTeam, type TeamReport } from './engine/team.ts';
@@ -55,7 +55,7 @@ function cmdStatus(): void {
   const now = new Date();
   const since = (h: number) => new Date(now.getTime() - h * 3600_000).toISOString().replace('T', ' ').slice(0, 19);
   const { accounts, caps } = readSettings();
-  const fmtReset = (sec: number) => new Date(sec * 1000).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const fmtReset = (sec: number) => new Date(sec * 1000).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   for (const a of defaultAgents(accounts)) {
     const today = ledger.agentUsageSince(a.id, localMidnightUtc(now));
     const cap = caps[a.id];
@@ -67,13 +67,13 @@ function cmdStatus(): void {
     const p5 = usedNow(l?.primary, now);
     const p7 = usedNow(l?.secondary, now);
     const limit = l
-      ? `limit 5s %${p5}${p5 && l.primary ? ` (sıfırlanma ${fmtReset(l.primary.resetsAt)})` : ''} · hafta %${p7}${p7 && l.secondary ? ` (sıfırlanma ${fmtReset(l.secondary.resetsAt)})` : ''} · okuma ${new Date(l.at).toLocaleString('tr-TR')}`
-      : home ? 'limit okuması yok' : '';
-    console.log(`${a.id.padEnd(13)} proofmill: 5s ${u5.calls} çağrı/${Math.round(u5.tokens / 1000)}k · 7g ${u7.calls}/${Math.round(u7.tokens / 1000)}k${cap ? ` · bugün ${today.calls}/${cap.dailyCalls} çağrı, ${Math.round(today.tokens / 1000)}k/${cap.dailyTokens / 1000}k` : ''}${limit ? ` · ${limit}` : ''}`);
+      ? `limit 5h ${p5}%${p5 && l.primary ? ` (resets ${fmtReset(l.primary.resetsAt)})` : ''} · week ${p7}%${p7 && l.secondary ? ` (resets ${fmtReset(l.secondary.resetsAt)})` : ''} · read ${new Date(l.at).toLocaleString('en-GB')}`
+      : home ? 'no limit reading' : '';
+    console.log(`${a.id.padEnd(13)} proofmill: 5h ${u5.calls} calls/${Math.round(u5.tokens / 1000)}k · 7d ${u7.calls}/${Math.round(u7.tokens / 1000)}k${cap ? ` · today ${today.calls}/${cap.dailyCalls} calls, ${Math.round(today.tokens / 1000)}k/${cap.dailyTokens / 1000}k` : ''}${limit ? ` · ${limit}` : ''}`);
   }
-  if (accounts.some((a) => a.cli === 'agy')) for (const w of readAgyUsage()) if (/gemini/i.test(w.pool)) console.log(`agy  ${w.pool} · ${w.window}: %${w.remainingPct} kaldı${w.resetsAt ? ` (sıfırlanma ${new Date(w.resetsAt).toLocaleString('tr-TR')})` : ''}`);
+  if (accounts.some((a) => a.cli === 'agy')) for (const w of readAgyUsage()) if (/gemini/i.test(w.pool)) console.log(`agy  ${w.pool} · ${w.window}: ${w.remainingPct}% left${w.resetsAt ? ` (resets ${new Date(w.resetsAt).toLocaleString('en-GB')})` : ''}`);
   const running = ledger.db.prepare("SELECT agent_id, project, at FROM calls WHERE status = 'pending' AND at >= ?").all(since(2)) as { agent_id: string; project: string | null; at: string }[];
-  console.log(running.length ? `süren çağrılar: ${running.map((r) => `${r.agent_id} (${r.project ?? '?'}, ${r.at} UTC)`).join('; ')}` : 'süren çağrı yok');
+  console.log(running.length ? `running calls: ${running.map((r) => `${r.agent_id} (${r.project ?? '?'}, ${r.at} UTC)`).join('; ')}` : 'no running calls');
 }
 
 /** A mistyped --dry must not start real work: only the flags a command has are taken. */
@@ -117,7 +117,7 @@ function cmdLimit(args: string[]): void {
   assertAllowedProject(dir);
   const store = Store.forProject(dir);
   try {
-    if (amount === 'off' || amount === 'kapat') store.setTokenLimit(undefined);
+    if (amount === 'off') store.setTokenLimit(undefined);
     else if (amount !== undefined) {
       const m = /^(\+?)(\d+(?:[.,]\d+)?)([km]?)$/i.exec(amount);
       const n = m ? Math.round(Number(m[2].replace(',', '.')) * (m[3].toLowerCase() === 'm' ? 1e6 : m[3] ? 1e3 : 1)) : 0;
@@ -127,7 +127,7 @@ function cmdLimit(args: string[]): void {
     }
     const l = store.tokenLimit();
     const k = (x: number) => `${Math.round(x / 1000)}k`;
-    console.log(l ? `token sınırı ${k(l.tokens)} · kullanılan ${k(l.used)} · kalan ${k(Math.max(0, l.tokens - l.used))}. Dolunca iş durur ve bekler; bu sohbetin kendi tokenı sayılmaz.` : 'bu projede token sınırı yok');
+    console.log(l ? `token limit ${k(l.tokens)} · used ${k(l.used)} · left ${k(Math.max(0, l.tokens - l.used))}. When it is full the work stops and waits; the tokens of this chat are not counted.` : 'this project has no token limit');
   } finally {
     store.close();
   }
@@ -201,13 +201,13 @@ function cmdTasks(args: string[]): void {
       const row = store.db.prepare('SELECT status FROM tasks WHERE id = ?').get(id) as { status: string } | undefined;
       const cp = checkpointOf(store, 'task', id);
       if (!row) console.log(`no task ${id}`);
-      else if (cp?.data.paused && !cp.busy) reportClosed(repo, store, id, opt.neden ?? ''), dropCheckpoint(store, 'task', id), console.log(`task ${id} (${row.status}) closed; devam no longer offers it, its branch is kept`);
-      else if (row.status !== 'running' && row.status !== 'pending') console.log(`task ${id} is ${row.status}; only a running task can be abandoned`);
+      else if (cp?.data.paused && !cp.busy) reportClosed(repo, store, id, opt.why ?? ''), dropCheckpoint(store, 'task', id), console.log(`task ${id} (${shown(row.status)}) closed; continue no longer offers it, its branch is kept`);
+      else if (row.status !== 'running' && row.status !== 'pending') console.log(`task ${id} is ${shown(row.status)}; only a running task can be abandoned`);
       else if (cp ? cp.busy : lastActivity(id) >= staleBefore) console.log(`task ${id} may still be running, so it is not abandoned`);
       else if (store.abandonTask(id)) {
-        const file = reportClosed(repo, store, id, opt.neden ?? '');
+        const file = reportClosed(repo, store, id, opt.why ?? '');
         dropCheckpoint(store, 'task', id);
-        console.log(`task ${id} marked basarisiz (abandoned); its branch, if any, is kept; report: ${file}`);
+        console.log(`task ${id} marked failed (abandoned); its branch, if any, is kept; report: ${file}`);
       }
       else console.log(`task ${id} finished meanwhile; nothing changed`);
       return;
@@ -219,7 +219,7 @@ function cmdTasks(args: string[]): void {
     for (const r of rows) {
       const cp = checkpointOf(store, 'task', r.id);
       const stale = r.status === 'running' && (cp ? !cp.busy : lastActivity(r.id) < staleBefore);
-      console.log(`#${String(r.id).padEnd(4)} ${r.status.padEnd(12)} ${r.mode}/${r.risk.padEnd(6)} ${r.title}${stale || cp?.data.paused ? `  ← ${stale ? 'cut off' : 'stopped by a limit'}${cp ? '; go on: devam' : '?'}` : ''}`);
+      console.log(`#${String(r.id).padEnd(4)} ${shown(r.status).padEnd(12)} ${r.mode}/${r.risk.padEnd(6)} ${r.title}${stale || cp?.data.paused ? `  ← ${stale ? 'cut off' : 'stopped by a limit'}${cp ? '; go on: continue' : '?'}` : ''}`);
     }
   } finally {
     store.close();
@@ -227,7 +227,7 @@ function cmdTasks(args: string[]): void {
 }
 
 /**
- * proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--rules K1,K2] [--by sohbet|isci] [--dry] "request"
+ * proofmill run <quick|feature|debug> --repo <dir> [--base REF] [--risk low|medium|high] [--size S|M|L] [--rules K1,K2] [--by chat|worker] [--dry] "request"
  * --dry only shows the plan: which role resolves to which account, model and effort, and the call
  * budget. No model is called then.
  */
@@ -273,7 +273,7 @@ async function cmdRun(args: string[]): Promise<void> {
     const mine = settingsFor(repo);
     const { chat } = mine;
     const writer = writerFor(mine, risk);
-    if (!existsSync(projectFile(repo))) console.log('bu proje için model seçilmedi; kurulumdaki tablo geçerli (seçmek için: modeller --repo)');
+    if (!existsSync(projectFile(repo))) console.log('no models chosen for this project; the table from the setup holds (to choose: models --repo)');
     const d = (opt.by ?? writer) === 'sohbet' ? deskDispatcher(own, repo, store, { family: chat }) : own;
     const producer = d.pick(`produce_${risk}`);
     const line = (label: string, w: { agentId: string; model: string; effort?: string; why: string }) =>
@@ -303,49 +303,49 @@ async function cmdRun(args: string[]): Promise<void> {
 
 /** Screens of an app that has an agreement are built on the direction its owner chose, not on a guess. */
 function needsDirection(repo: string, ui: boolean): void {
-  if (!ui || !existsSync(path.join(repo, AGREEMENT)) || CHOSEN.test(readIf(path.join(repo, DESIGN_FILE)) ?? '')) return;
-  throw new TaskError(`no design direction is chosen yet, so no screen is built. Research (research --kind design), show the owner three real screens, then write in ${CHOSEN_HINT}. For an app whose look stays as it is: "Seçilen yön: mevcut tasarım"`);
+  if (!ui || !existsSync(path.join(repo, paper(repo, 'agreement'))) || CHOSEN.test(readIf(path.join(repo, paper(repo, 'design'))) ?? '')) return;
+  throw new TaskError(`no design direction is chosen yet, so no screen is built. Research (research --kind design), show the owner three real screens, then write in ${CHOSEN_HINT}. For an app whose look stays as it is: "Chosen direction: current design"`);
 }
 
 function showTask(report: TaskReport): void {
-  console.log(`\n${report.status}${report.branch ? ` — branch ${report.branch}` : ''}`);
+  console.log(`\n${shown(report.status)}${report.branch ? ` — branch ${report.branch}` : ''}`);
   for (const st of report.steps) console.log(`  ${st.ok ? '✓' : '✗'} ${st.step}: ${st.note.split('\n')[0]}`);
   for (const a of report.asks) console.log(`  ? ${a}`);
-  if (report.replan) console.log('  ↩ plana dönüyor: planı düzelt, plan-check ile denetlet, parçayı yeniden başlat');
-  if (report.paused) console.log(`  … yarıda durdu (${report.paused}); sürdürmek için: devam --task ${report.taskId}`);
+  if (report.replan) console.log('  ↩ back to the plan: correct the plan, have it checked with plan-check, start the part again');
+  if (report.paused) console.log(`  … stopped halfway (${report.paused}); to go on: continue --task ${report.taskId}`);
   if (report.status !== 'tamamlandi') process.exitCode = 1;
   console.log(`report: ${report.reportFile}`);
 }
 
 function showTeam(r: TeamReport): void {
-  console.log(`\n${r.parts.filter((p) => p.ok).length}/${r.parts.length} parça birleşti${r.branch ? ` — branch ${r.branch}` : ''}`);
+  console.log(`\n${r.parts.filter((p) => p.ok).length}/${r.parts.length} parts joined${r.branch ? ` — branch ${r.branch}` : ''}`);
   for (const { part, held } of r.stuck) console.log(`? ${part.id}: ${part.note}${held.length ? ` (bekleyen: ${held.join(', ')})` : ''}`);
-  if (r.untested.length) console.log(`✗ denemesi olmayan kural: ${r.untested.join(', ')}; iş bitmiş sayılmaz`);
+  if (r.untested.length) console.log(`✗ rule without a test: ${r.untested.join(', ')}; the work does not count as finished`);
   console.log(`report: ${r.file}`);
   if (!r.ok) process.exitCode = 1;
 }
 
 /**
- * proofmill devam --repo DIR [--task N | --ekip N] [--by sohbet|isci]: goes on with work that was cut
+ * proofmill continue --repo DIR [--task N | --team N] [--by chat|worker]: goes on with work that was cut
  * off or stopped by a limit, after its last finished stage. Without a number: the only one there is.
  */
 async function cmdResume(args: string[]): Promise<void> {
   const { opt } = parse(args);
-  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'task', 'ekip', 'by']);
-  if (!opt.repo || (opt.task && opt.ekip) || [opt.task, opt.ekip].some((n) => n !== undefined && !/^[1-9]\d{0,8}$/.test(n)) || (opt.by !== undefined && !['sohbet', 'isci'].includes(opt.by))) {
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'task', 'team', 'by']);
+  if (!opt.repo || (opt.task && opt.team) || [opt.task, opt.team].some((n) => n !== undefined && !/^[1-9]\d{0,8}$/.test(n)) || (opt.by !== undefined && !['sohbet', 'isci'].includes(opt.by))) {
     throw new TaskError('usage: proofmill continue --repo <dir> [--task N | --team N] [--by chat|worker]');
   }
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
   const store = Store.forProject(repo);
   try {
-    let pick: { kind: 'task' | 'ekip'; id: number } | undefined = opt.task ? { kind: 'task', id: Number(opt.task) } : opt.ekip ? { kind: 'ekip', id: Number(opt.ekip) } : undefined;
+    let pick: { kind: 'task' | 'ekip'; id: number } | undefined = opt.task ? { kind: 'task', id: Number(opt.task) } : opt.team ? { kind: 'ekip', id: Number(opt.team) } : undefined;
     if (!pick) {
       const all = checkpoints(store);
       const free = all.filter((w) => !w.busy);
       if (free.length !== 1) {
-        for (const w of all) console.log(`  --${w.kind} ${w.id}  ${w.busy ? 'çalışıyor' : 'sürdürülebilir'}  ${'options' in w.data ? w.data.options.request.split('\n')[0].slice(0, 80) : w.data.parts.map((p) => p.id).join(', ').slice(0, 80)}`);
-        console.log(free.length ? 'birden çok iş yarıda; numarasını ver' : 'yarıda kalan iş yok');
+        for (const w of all) console.log(`  --${w.kind} ${w.id}  ${w.busy ? 'running' : 'can go on'}  ${'options' in w.data ? w.data.options.request.split('\n')[0].slice(0, 80) : w.data.parts.map((p) => p.id).join(', ').slice(0, 80)}`);
+        console.log(free.length ? 'several pieces of work stopped halfway; give its number' : 'no work stopped halfway');
         if (free.length) process.exitCode = 2;
         return;
       }
@@ -363,22 +363,22 @@ async function cmdResume(args: string[]): Promise<void> {
   }
 }
 
-/** proofmill deliver --repo DIR --task N | --ekip N [--approved]: hands verified work over as the agreement says. */
+/** proofmill deliver --repo DIR --task N | --team N [--approved]: hands verified work over as the agreement says. */
 function cmdDeliver(args: string[]): void {
   const approved = args.includes('--approved');
   const opt = flags(args.filter((a) => a !== '--approved'));
-  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'task', 'ekip']);
-  const n = opt.task ?? opt.ekip;
-  if (!opt.repo || !n || (opt.task !== undefined && opt.ekip !== undefined) || !/^[1-9]\d{0,8}$/.test(n)) throw new TaskError('usage: proofmill deliver --repo <dir> --task N | --team N [--approved]');
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'task', 'team']);
+  const n = opt.task ?? opt.team;
+  if (!opt.repo || !n || (opt.task !== undefined && opt.team !== undefined) || !/^[1-9]\d{0,8}$/.test(n)) throw new TaskError('usage: proofmill deliver --repo <dir> --task N | --team N [--approved]');
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
   const store = Store.forProject(repo);
   try {
     const r = deliver({ repo, store, kind: opt.task ? 'task' : 'ekip', id: Number(n), approved, say: (l) => console.log(`… ${l}`) });
-    const where = { dal: 'dalda duruyor', github: `${r.into} dalı GitHub'da; ana dal değişmedi`, birlestir: `${r.into} dalına birleşti`, gonder: `${r.into} dalına birleşti ve gönderildi` }[r.at];
-    console.log(`${r.ok ? '✓' : '✗ teslim edilmedi;'} ${where}${r.commit ? ` (${r.commit.slice(0, 8)})` : ''}`);
+    const where = { dal: 'stays on its branch', github: `${r.into} is on GitHub; the main branch did not change`, birlestir: `merged into ${r.into}`, gonder: `merged into ${r.into} and pushed` }[r.at];
+    console.log(`${r.ok ? '✓' : '✗ not delivered;'} ${where}${r.commit ? ` (${r.commit.slice(0, 8)})` : ''}`);
     for (const note of r.notes) console.log(`  ${note}`);
-    if (r.ok && r.at !== 'dal' && existsSync(path.join(repo, AGREEMENT)) && !readyNow(repo)?.ok) console.log('  tam ürün kontrolü bu hâliyle geçmedi ya da koşmadı: bütün uygulama için "bitti" deme, önce `tam --repo`');
+    if (r.ok && r.at !== 'dal' && existsSync(path.join(repo, paper(repo, 'agreement'))) && !readyNow(repo)?.ok) console.log('  the full product check did not pass or did not run on this version: do not call the whole app finished, run `ready --repo` first');
     if (!r.ok) process.exitCode = 1;
   } finally {
     store.close();
@@ -413,8 +413,8 @@ function keeper(repo: string): { onJoined: (branch: string, commit: string, base
   let failed = 0;
   const k = {
     from: undefined as string | undefined,
-    notes: () => (last ? [`iş yalnız bu bilgisayarda, GitHub'a gitmedi: ${last}${last === NO_ORIGIN ? ` "${repo}"` : ''}`] : []),
-    say: (base: string) => (!goes ? `iş bu bilgisayarda kalır (Teslim: ${want})` : trouble ? k.notes()[0] : unsent(repo, base) ? `! ${unsent(repo, base)} commit'in GitHub'da yok; onları göndermeden bu işin yedeği de gitmez` : `biten her parça GitHub'a gider${want === 'gonder' ? '; hepsi bitince ana dala birleşir' : ' (kendi dalında; ana dal değişmez)'}`),
+    notes: () => (last ? [`the work is only on this computer, it did not go to GitHub: ${last}${last === NO_ORIGIN ? ` "${repo}"` : ''}`] : []),
+    say: (base: string) => (!goes ? `the work stays on this computer (Delivery: ${shown(want)})` : trouble ? k.notes()[0] : unsent(repo, base) ? `! ${unsent(repo, base)} commit(s) of yours are not on GitHub; until you push them this work has no copy there either` : `every finished part goes to GitHub${want === 'gonder' ? '; when all are finished they are merged into the main branch' : ' (on its own branch; the main branch does not change)'}`),
     onJoined(branch: string, commit: string, base: string) {
       if (!goes || trouble || failed >= 2) return; // a dead network costs minutes each time; the hand-over tries once more
       try {
@@ -429,7 +429,7 @@ function keeper(repo: string): { onJoined: (branch: string, commit: string, base
   return k;
 }
 
-/** proofmill kurallar --repo DIR: runs the tests and the robot, then says which rules of the plan a passing one carries. */
+/** proofmill rules --repo DIR: runs the tests and the robot, then says which rules of the plan a passing one carries. */
 function cmdRules(args: string[]): void {
   const { opt } = parse(args);
   if (!opt.repo) throw new TaskError('usage: proofmill rules --repo <dir>');
@@ -441,9 +441,9 @@ function cmdRules(args: string[]): void {
   const runs = new Map<string, GateResult>(gates.map((g) => [g.name, runGate(repo, g)]));
   const files = spawnSync('git', ['-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard'], { cwd: repo, encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter((f) => f && TEST_FILE.test(f));
   const bare = rulesWithoutTest(rules, passedNames(repo, gates, runs, files));
-  for (const r of rules) console.log(`${r.untestable ? '·' : bare.includes(r) ? '✗' : '✓'} ${r.id}: ${r.text.slice(0, 120)}${r.untestable ? '  (denenemez)' : bare.includes(r) ? '  ← geçen bir denemesi yok' : ''}`);
+  for (const r of rules) console.log(`${r.untestable ? '·' : bare.includes(r) ? '✗' : '✓'} ${r.id}: ${r.text.slice(0, 120)}${r.untestable ? '  (untestable)' : bare.includes(r) ? '  ← has no passing test' : ''}`);
   for (const [name, r] of runs) if (!r.ok) console.log(`✗ ${name}: ${r.reason ?? 'fails'}`);
-  console.log(bare.length ? `${bare.length}/${rules.length} kuralın geçen denemesi yok; iş bitmiş sayılmaz` : 'denenebilen her kuralın geçen bir denemesi var');
+  console.log(bare.length ? `${bare.length}/${rules.length} rules have no passing test; the work does not count as finished` : 'every rule that can be tested has a passing test');
   if (bare.length || [...runs.values()].some((r) => !r.ok)) process.exitCode = 1;
 }
 
@@ -519,9 +519,9 @@ async function step(repoArg: string | undefined, opt: Record<string, string>, fn
     const own = settingsFor(repo);
     const ideaRoles = Object.keys(own.policy.roles).filter((r) => r.startsWith('idea_'));
     const r = await fn({ repo, store, dispatcher: ownDispatcher(store, repo), go, ideaRoles, chat: own.chat });
-    for (const p of r.planned) console.log(`  ${p.role.padEnd(12)} ${p.worker}: ~${Math.round(p.expectedInput / 1000)}k giriş${p.note ? ` (${p.note})` : ''}`);
+    for (const p of r.planned) console.log(`  ${p.role.padEnd(12)} ${p.worker}: ~${Math.round(p.expectedInput / 1000)}k input${p.note ? ` (${p.note})` : ''}`);
     for (const l of r.lines) console.log(`  ${l}`);
-    for (const f of r.files) console.log(`  yazıldı: ${f}`);
+    for (const f of r.files) console.log(`  written: ${f}`);
     if (!go && r.planned.length) console.log('dry run: no model called');
     if (go && !r.ok) process.exitCode = 1;
   } finally {
@@ -537,13 +537,13 @@ async function cmdIdea(args: string[]): Promise<void> {
 }
 
 /**
- * proofmill research --repo DIR --kind fikir|plan|tasarim|hata|bilgi [--like "english words"] [--genre oyun] [--dry] "question"
+ * proofmill research --repo DIR --kind idea|plan|design|bug|facts [--like "english words"] [--genre games] [--dry] "question"
  * A design question needs --like: what to search the store for, so the models look at real screens.
  */
 async function cmdResearch(args: string[]): Promise<void> {
   const { opt, words } = parse(args, STEP_FLAGS);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'kind', 'like', 'genre', ...STEP_FLAGS]);
-  if (!words || !['fikir', 'plan', 'tasarim', 'hata', 'bilgi'].includes(opt.kind)) throw new TaskError('usage: proofmill research --repo <dir> --kind <idea|plan|design|bug|facts> [--like "english words for the store"] [--genre oyun] [--dry] "question"');
+  if (!words || !['fikir', 'plan', 'tasarim', 'hata', 'bilgi'].includes(opt.kind)) throw new TaskError('usage: proofmill research --repo <dir> --kind <idea|plan|design|bug|facts> [--like "english words for the store"] [--genre games] [--dry] "question"');
   if (opt.kind === 'tasarim' && !opt.like) throw new TaskError('a design research looks at real screens: add --like "a few english words for the store search", e.g. --like "habit tracker"');
   const genre = genreOf(opt.genre);
   await step(opt.repo, opt, (c) => researchStep(c, opt.kind as ResearchKind, words, { pictures: 8, trend: () => trendPack({ like: opt.like, genre }) }));
@@ -557,14 +557,14 @@ function genreOf(word: string | undefined): number | undefined {
   return n;
 }
 
-/** proofmill trend [--genre oyun] [--like "words"]: today's lists, saved once a day; with --like also screens. No model is called. */
+/** proofmill trend [--genre games] [--like "words"]: today's lists, saved once a day; with --like also screens. No model is called. */
 async function cmdTrend(args: string[]): Promise<void> {
   const { opt } = parse(args);
   for (const k of Object.keys(opt)) known(`--${k}`, ['genre', 'like']);
   const p = await trendPack({ genre: genreOf(opt.genre), like: opt.like, pictures: !!opt.like });
   console.log(p.text);
-  for (const s of p.shots) console.log(`ekran: ${s.file} (${s.app}: ${s.why})`);
-  if (p.missing.length) console.log(`cevap vermeyen kaynak: ${p.missing.join(', ')}`);
+  for (const s of p.shots) console.log(`screen: ${s.file} (${s.app}: ${s.why})`);
+  if (p.missing.length) console.log(`sources that did not answer: ${p.missing.join(', ')}`);
 }
 
 /** Keeps the trend lists going while the factory works anyway. Never holds the work up and never fails it. */
@@ -577,13 +577,13 @@ async function cmdPlanCheck(args: string[]): Promise<void> {
     const plan = readIf(path.resolve(c.repo, opt.plan ?? 'docs/proofmill/plan.md'));
     if (!plan?.trim()) throw new TaskError('no plan found; write docs/proofmill/plan.md or pass --plan FILE');
     const rules = planRules(plan);
-    console.log(rules.length ? `  numaralı kural: ${rules.length}${rules.some((r) => r.untestable) ? `, denenemez: ${rules.filter((r) => r.untestable).map((r) => r.id).join(', ')}` : ''}` : '  planda numaralı kural yok; "- K1: ..." diye yazılmayan kuralın denemesi izlenemez');
-    return planCheckStep(c, plan, { decisions: decisionsSection(c.repo), answers: opt.answers ? readFileSync(opt.answers, 'utf8') : undefined, agreement: readIf(path.join(c.repo, AGREEMENT)), design: readIf(path.join(c.repo, DESIGN_FILE)), repoMap: buildRepoMap({ cwd: c.repo, maxTokens: 3_000 }).text });
+    console.log(rules.length ? `  numbered rules: ${rules.length}${rules.some((r) => r.untestable) ? `, untestable: ${rules.filter((r) => r.untestable).map((r) => r.id).join(', ')}` : ''}` : '  the plan has no numbered rules; the test of a rule not written as "- K1: ..." cannot be followed');
+    return planCheckStep(c, plan, { decisions: decisionsSection(c.repo), answers: opt.answers ? readFileSync(opt.answers, 'utf8') : undefined, agreement: readIf(path.join(c.repo, paper(c.repo, 'agreement'))), design: readIf(path.join(c.repo, paper(c.repo, 'design'))), repoMap: buildRepoMap({ cwd: c.repo, maxTokens: 3_000 }).text });
   });
 }
 
 /** What the owner said yes to at the end of the questions, on one page. */
-const AGREEMENT = 'docs/proofmill/anlasma.md';
+
 
 /** proofmill done --repo DIR --task N "report": the chat hands its code back to the waiting task. */
 function cmdDone(args: string[]): void {
@@ -601,29 +601,29 @@ async function cmdLook(args: string[]): Promise<void> {
     const dir = path.resolve(c.repo, opt.shots ?? PLAY_DIR);
     const shots = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.png')).sort().map((f) => path.join(dir, f)) : [];
     if (!shots.length) throw new TaskError(`no screenshots in ${dir}; run proofmill play first`);
-    return lookStep(c, shots, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(c.repo, DESIGN_FILE)), producerFamily: opt.producer ?? (settingsFor(c.repo).writer === 'sohbet' ? c.chat : c.dispatcher.pick('produce_medium').family) })
+    return lookStep(c, shots, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(c.repo, paper(c.repo, 'design'))), producerFamily: opt.producer ?? (settingsFor(c.repo).writer === 'sohbet' ? c.chat : c.dispatcher.pick('produce_medium').family) })
       .then((r) => { if (c.go && !opt.shots) noteLook(c.repo, r.ok); return r; });
   });
 }
 
-/** proofmill setup [--save] ["test=gemini kota=gpt:bol ..."]: one screen; --save skips the question. */
+/** proofmill setup [--save] ["test=gemini usage=gpt:plenty ..."]: one screen; --save skips the question. */
 async function cmdSetup(args: string[]): Promise<number> {
   const { opt, words } = parse(args, ['save']);
   return runSetup({ save: 'save' in opt, words });
 }
 
 /**
- * proofmill ekip --repo DIR [--parts FILE] [--base REF] [--only a,b] [--parallel N] [--dry]: the parts
+ * proofmill team --repo DIR [--parts FILE] [--base REF] [--only a,b] [--parallel N] [--dry]: the parts
  * of a plan at the same time, one worker each, joined on one branch as they pass.
  */
 async function cmdTeam(args: string[]): Promise<void> {
   const { opt } = parse(args, STEP_FLAGS);
-  if (!opt.repo) throw new TaskError('usage: proofmill team --repo <dir> [--parts docs/proofmill/parcalar.json] [--base REF] [--only a,b] [--parallel N] [--dry]');
+  if (!opt.repo) throw new TaskError('usage: proofmill team --repo <dir> [--parts docs/proofmill/parts.json] [--base REF] [--only a,b] [--parallel N] [--dry]');
   if (opt.parallel !== undefined && !/^[1-5]$/.test(opt.parallel)) throw new TaskError('--parallel must be 1 to 5');
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
-  const text = readIf(path.resolve(repo, opt.parts ?? 'docs/proofmill/parcalar.json'));
-  if (!text) throw new TaskError('no parts found; write docs/proofmill/parcalar.json: [{"id":"giris","request":"...","risk":"low","ui":true,"after":[]}]');
+  const text = readIf(path.resolve(repo, opt.parts ?? paper(repo, 'parts')));
+  if (!text) throw new TaskError('no parts found; write docs/proofmill/parts.json: [{"id":"login","request":"...","risk":"low","ui":true,"after":[]}]');
   const parts = readParts(text);
   needsDirection(repo, parts.some((p) => p.ui));
   const parallel = Number(opt.parallel ?? settingsFor(repo).parallel);
@@ -633,12 +633,12 @@ async function cmdTeam(args: string[]): Promise<void> {
     if ('dry' in opt) {
       for (const p of parts) {
         const w = dispatcher.pick(`produce_${p.risk ?? 'medium'}`);
-        console.log(`  ${p.id.padEnd(16)} ${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}${p.after?.length ? ` · önce: ${p.after.join(', ')}` : ''}`);
+        console.log(`  ${p.id.padEnd(16)} ${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}${p.after?.length ? ` · after: ${p.after.join(', ')}` : ''}`);
       }
       chainWarnings(parts).forEach((l) => console.log(l));
       console.log(keeper(repo).say(opt.base ?? 'HEAD'));
       console.log(needsNote(repo));
-      console.log(`aynı anda en çok ${parallel} işçi\ndry run: no model called`);
+      console.log(`at most ${parallel} worker(s) at once\ndry run: no model called`);
       return;
     }
     const keep = keeper(repo);
@@ -652,18 +652,18 @@ async function cmdTeam(args: string[]): Promise<void> {
 }
 
 /**
- * proofmill gece --repo DIR [--parts FILE] [--base REF] [--hours N]: unattended work from the parts of the
+ * proofmill night --repo DIR [--parts FILE] [--base REF] [--hours N]: unattended work from the parts of the
  * plan to the finished product. No model waits; one is woken only by an event. Ends with one summary.
  */
 async function cmdNight(args: string[]): Promise<void> {
   const { opt } = parse(args, STEP_FLAGS);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'parts', 'base', 'hours', ...STEP_FLAGS]);
-  if (!opt.repo) throw new TaskError('usage: proofmill night --repo <dir> [--parts docs/proofmill/parcalar.json] [--base REF] [--hours 12] [--dry]');
+  if (!opt.repo) throw new TaskError('usage: proofmill night --repo <dir> [--parts docs/proofmill/parts.json] [--base REF] [--hours 12] [--dry]');
   if (opt.hours !== undefined && !/^([1-9]|1\d|2[0-4])$/.test(opt.hours)) throw new TaskError('--hours must be 1 to 24');
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
-  const text = readIf(path.resolve(repo, opt.parts ?? 'docs/proofmill/parcalar.json'));
-  if (!text) throw new TaskError('no parts found; write docs/proofmill/parcalar.json first (see proofmill team)');
+  const text = readIf(path.resolve(repo, opt.parts ?? paper(repo, 'parts')));
+  if (!text) throw new TaskError('no parts found; write docs/proofmill/parts.json first (see proofmill team)');
   const parts = readParts(text);
   needsDirection(repo, parts.some((p) => p.ui));
   const store = Store.forProject(repo);
@@ -672,9 +672,9 @@ async function cmdNight(args: string[]): Promise<void> {
     const dispatcher = () => ownDispatcher(store, repo);
     if ('dry' in opt) {
       const d = dispatcher();
-      const who = (role: string) => { try { const w = d.pick(role); return `${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}`; } catch (e) { return `yok (${(e as Error).message})`; } };
+      const who = (role: string) => { try { const w = d.pick(role); return `${w.agentId} · ${w.model}${w.effort ? ` · ${w.effort}` : ''}`; } catch (e) { return `none (${(e as Error).message})`; } };
       for (const p of parts) console.log(`  ${p.id.padEnd(16)} ${who(`produce_${p.risk ?? 'medium'}`)}`);
-      console.log(`  nöbetçi          ${who('watch')}\n  çözemezse        ${who('watch_hard')}`);
+      console.log(`  watch            ${who('watch')}\n  if it cannot     ${who('watch_hard')}`);
       chainWarnings(parts).forEach((l) => console.log(l));
       console.log(keeper(repo).say(opt.base ?? 'HEAD'));
       console.log(needsNote(repo));
@@ -694,16 +694,16 @@ async function cmdNight(args: string[]): Promise<void> {
       repo, store, parts, base: opt.base ?? 'HEAD', dispatcher, hours: opt.hours ? Number(opt.hours) : undefined,
       start: (x) => runTeam({ ...common, ...x, dispatcher: dispatcher() }),
       goOn: (runId) => resumeTeam({ onJoined: keep.onJoined, repo, store, runId, dispatcher: dispatcher() }),
-      remarks: () => [...keep.notes(), ...(Date.parse(readNeeds(repo)?.approvedAt ?? '') > began ? ['bilgi: kriterler iş sürerken değişti; daha önce biten parçalar eski kriterlere göre yazıldı, puan yenisine göre'] : [])],
+      remarks: () => [...keep.notes(), ...(Date.parse(readNeeds(repo)?.approvedAt ?? '') > began ? ['note: the criteria changed during the work; parts finished before that were written to the old ones, the score uses the new ones'] : [])],
       whole: (branch, earlier) => wholeCheck(repo, branch, store, earlier),
       handOver: (runId, risky) => {
         const want = deliveryOf(repo);
-        if (risky && want === 'gonder') return { waits: `hesap, ödeme ya da veri silme içeren iş senin onayın olmadan gönderilmez; onaylarsan: deliver --repo "${repo}" --team ${runId} --approved` };
+        if (risky && want === 'gonder') return { waits: `work with accounts, payments or deleting data is not pushed without your approval; to approve: deliver --repo "${repo}" --team ${runId} --approved` };
         return deliver({ repo, store, kind: 'ekip', id: runId, from: keep.from, say: (l) => console.log(`… ${l}`) });
       },
       halt: () => process.exit(3),
     });
-    console.log(`\n${readSummary(r.file)}\nözet: ${r.file}`);
+    console.log(`\n${readSummary(r.file)}\nsummary: ${r.file}`);
     if (!r.ok) process.exitCode = 1;
   } finally {
     store.close();
@@ -712,7 +712,7 @@ async function cmdNight(args: string[]): Promise<void> {
 
 /** The robot, another model's look and the finished-product check, in a copy of the joined branch. */
 async function wholeCheck(repo: string, branch: string, store: Store, earlier?: ScoreCard): Promise<Whole> {
-  const wt = openTaskWorktree(repo, { name: `gece-${Date.now().toString(36)}`, base: branch });
+  const wt = openTaskWorktree(repo, { name: `night-${Date.now().toString(36)}`, base: branch });
   try {
     linkNodeModules(wt);
     const missing: string[] = [];
@@ -721,19 +721,19 @@ async function wholeCheck(repo: string, branch: string, store: Store, earlier?: 
       try {
         const shown = await play(wt.dir, { bot: false });
         // A phone first: that is where most people are, and only eight pictures are looked at.
-        shots = shown.shots.filter((f) => !/HATA/.test(f)).sort((a, b) => Number(path.basename(b).startsWith('telefon')) - Number(path.basename(a).startsWith('telefon')));
+        shots = shown.shots.filter((f) => !/ERROR/.test(f)).sort((a, b) => Number(path.basename(b).startsWith('phone')) - Number(path.basename(a).startsWith('phone')));
         if (shots.length) {
           const d = ownDispatcher(store, repo);
-          const l = await lookStep({ repo: wt.dir, store, dispatcher: d, go: true }, shots, { plan: readIf(path.join(wt.dir, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(wt.dir, DESIGN_FILE)), producerFamily: d.pick('produce_medium').family });
+          const l = await lookStep({ repo: wt.dir, store, dispatcher: d, go: true }, shots, { plan: readIf(path.join(wt.dir, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(wt.dir, paper(wt.dir, 'design'))), producerFamily: d.pick('produce_medium').family });
           noteLook(wt.dir, l.ok);
           if (!l.ok) missing.push(...l.lines.filter((x) => !x.startsWith('minor')));
         }
       } catch (e) {
-        missing.push(`ekranlara bakılamadı: ${(e as Error).message.split('\n')[0]}`);
+        missing.push(`the screens could not be looked at: ${(e as Error).message.split('\n')[0]}`);
       }
     }
     // The check plays again and clears the old pictures, so the judges' ones are put aside first.
-    const aside = path.join(wt.dir, '.proofmill', 'puan-ekran');
+    const aside = path.join(wt.dir, '.proofmill', 'score-screens');
     mkdirSync(aside, { recursive: true });
     shots = shots.slice(0, 8).map((f) => { const to = path.join(aside, path.basename(f)); cpSync(f, to); return to; });
     // What the reviews left open is sorted on the joined code; what has to be fixed comes back as ready-made parts.
@@ -742,23 +742,23 @@ async function wholeCheck(repo: string, branch: string, store: Store, earlier?: 
       (await leftoverStep({ repo: wt.dir, store, dispatcher: d, go: true }, { head: headOf(wt.dir), producerFamily: d.pick('produce_medium').family })).lines.forEach((l) => console.log(`  ${l}`));
     } catch (e) {
       if (!(e instanceof PolicyError)) throw e;
-      console.log(`  kalan bulgular ayrılamadı: ${e.message}`);
+      console.log(`  the leftover findings could not be sorted: ${e.message}`);
     }
     const r = await readyCheck(wt.dir, { say: (l) => console.log(`… ${l}`), keepIn: repo, store });
     let rated: Pick<Whole, 'card' | 'lifts'> = {};
     if (r.ok && !missing.length) {
       const s = await rate(wt.dir, repo, store, shots, r.lines, earlier);
       s.lines.forEach((l) => console.log(`  ${l}`));
-      if (s.card) { const l = liftsOf(s.card); rated = { card: s.card, lifts: l.worker }; r.lines.push(...l.owner.map((x) => ({ id: 'puan', label: 'Puan', state: 'senin' as const, note: x }))); }
-      else missing.push(`puanlanamadı: ${s.lines[0] ?? 'model cevap vermedi'}`);
+      if (s.card) { const l = liftsOf(s.card); rated = { card: s.card, lifts: l.worker }; r.lines.push(...l.owner.map((x) => ({ id: 'score', label: 'Score', state: 'senin' as const, note: x }))); }
+      else missing.push(`could not be scored: ${s.lines[0] ?? 'the model gave no answer'}`);
     }
     return {
       ...rated,
       ...(r.unfixed?.length ? { leftover: leftoverParts(r.unfixed) } : {}),
       ok: r.ok && !missing.length && !!rated.card?.ok,
-      missing: [...missing, ...r.lines.filter((l) => l.state === 'eksik' && !(l.id === 'bakis' && missing.length)).map((l) => `${l.label}: ${l.note}`)],
+      missing: [...missing, ...r.lines.filter((l) => l.state === 'eksik' && !(l.id === 'looked' && missing.length)).map((l) => `${l.label}: ${l.note}`)],
       checked: r.lines.filter((l) => l.state === 'tamam').map((l) => `${l.label}: ${l.note}`),
-      owner: r.lines.filter((l) => l.state === 'senin' || l.state === 'muaf').map((l) => `${l.label}: ${l.state === 'muaf' ? 'yapılmadı, gerekçe: ' : ''}${l.note}`),
+      owner: r.lines.filter((l) => l.state === 'senin' || l.state === 'muaf').map((l) => `${l.label}: ${l.state === 'muaf' ? 'not done, reason: ' : ''}${l.note}`),
     };
   } finally {
     removeWorktree(wt);
@@ -766,14 +766,14 @@ async function wholeCheck(repo: string, branch: string, store: Store, earlier?: 
 }
 
 /**
- * proofmill kalan --repo DIR [--dry]: sorts what the reviews left open against today's code and writes the
- * parts that fix it. With the owner's answer: --kapat ID or --duzelt ID, and --neden "...".
+ * proofmill leftovers --repo DIR [--dry]: sorts what the reviews left open against today's code and writes the
+ * parts that fix it. With the owner's answer: --close ID or --fix ID, and --why "...".
  */
 async function cmdLeftover(args: string[]): Promise<void> {
   const { opt } = parse(args, STEP_FLAGS);
-  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'kapat', 'duzelt', 'neden', ...STEP_FLAGS]);
-  const id = opt.kapat ?? opt.duzelt;
-  if (!opt.repo || (opt.kapat && opt.duzelt) || !!id !== !!opt.neden || (id && 'dry' in opt)) throw new TaskError('usage: proofmill leftovers --repo <dir> [--dry] | --close ID --why "the owner\'s reason" | --fix ID --why "what the owner wants"');
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'close', 'fix', 'why', ...STEP_FLAGS]);
+  const id = opt.close ?? opt.fix;
+  if (!opt.repo || (opt.close && opt.fix) || !!id !== !!opt.why || (id && 'dry' in opt)) throw new TaskError('usage: proofmill leftovers --repo <dir> [--dry] | --close ID --why "the owner\'s reason" | --fix ID --why "what the owner wants"');
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
   const store = Store.forProject(repo);
@@ -781,17 +781,17 @@ async function cmdLeftover(args: string[]): Promise<void> {
     if (id) {
       const f = leftovers(store, repo).find((x) => x.tag === id);
       if (!f) throw new TaskError(`no open finding ${id}`);
-      sortFinding(store, f.id, { move: opt.kapat ? 'leave' : 'fix', why: opt.neden, ...(opt.duzelt ? { how: opt.neden } : {}), sortedAt: headOf(repo), by: OWNER });
+      sortFinding(store, f.id, { move: opt.close ? 'leave' : 'fix', why: opt.why, ...(opt.fix ? { how: opt.why } : {}), sortedAt: headOf(repo), by: OWNER });
     }
     const mine = settingsFor(repo);
     const dispatcher = ownDispatcher(store, repo);
     const go = !('dry' in opt);
     const r = id ? { ok: true, planned: [], lines: [] } : await leftoverStep({ repo, store, dispatcher, go }, { head: headOf(repo), producerFamily: mine.writer === 'sohbet' ? mine.chat : dispatcher.pick('produce_medium').family });
-    for (const p of r.planned) console.log(`  ${p.worker}: ~${Math.round(p.expectedInput / 1000)}k giriş (${p.note})`);
+    for (const p of r.planned) console.log(`  ${p.worker}: ~${Math.round(p.expectedInput / 1000)}k input (${p.note})`);
     r.lines.forEach((l) => console.log(`  ${l}`));
     const all = leftovers(store, repo);
     leftoverText(all).forEach((l) => console.log(l));
-    if (!all.length) console.log('denetimden kalan bulgu yok');
+    if (!all.length) console.log('no findings left by the reviews');
     if (!go) { if (r.planned.length) console.log('dry run: no model called'); return; }
     // Only a test that passes now takes one off the list, so the project's own checks run; no model does.
     const gates = all.some((f) => f.move === 'fix' && f.red) ? loadGates(repo).filter((g) => g.kind === 'test' || g.kind === 'play') : [];
@@ -799,9 +799,9 @@ async function cmdLeftover(args: string[]): Promise<void> {
     const files = spawnSync('git', ['-c', 'core.quotePath=false', 'ls-files'], { cwd: repo, encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter((f) => f && TEST_FILE.test(f));
     const { unfixed } = standing(all, passedNames(repo, gates, runs, files));
     if (unfixed.length) {
-      const file = path.join(repo, '.proofmill', 'kalan.json');
+      const file = path.join(repo, '.proofmill', 'leftovers.json');
       writeFileSync(file, JSON.stringify(leftoverParts(unfixed), null, 2));
-      console.log(`düzeltmek için: ekip --repo "${repo}" --parts .proofmill/kalan.json`);
+      console.log(`to fix them: team --repo "${repo}" --parts .proofmill/leftovers.json`);
     }
     if (!r.ok) process.exitCode = 1;
   } finally {
@@ -813,30 +813,30 @@ async function cmdLeftover(args: string[]): Promise<void> {
 function rate(dir: string, home: string, store: Store, images: string[], measured: ReadyLine[] | undefined, earlier: ScoreCard | undefined, go = true) {
   const d = ownDispatcher(store, home);
   return scoreStep({ repo: dir, store, dispatcher: d, go }, {
-    images, measured, earlier, keepIn: home, plan: readIf(path.join(dir, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(dir, DESIGN_FILE)),
-    agreement: readIf(path.join(dir, AGREEMENT)), producerFamily: settingsFor(home).writer === 'sohbet' ? settingsFor(home).chat : d.pick('produce_medium').family,
+    images, measured, earlier, keepIn: home, plan: readIf(path.join(dir, 'docs/proofmill/plan.md')) ?? 'none written', design: readIf(path.join(dir, paper(dir, 'design'))),
+    agreement: readIf(path.join(dir, paper(dir, 'agreement'))), producerFamily: settingsFor(home).writer === 'sohbet' ? settingsFor(home).chat : d.pick('produce_medium').family,
   });
 }
 
 /**
- * proofmill puan --repo DIR [--yeniden] [--dry]: two models score the finished app (design, technology, code,
+ * proofmill score --repo DIR [--again] [--dry]: two models score the finished app (design, technology, code,
  * speed, security, hook, coming back), argue once, and say what lifts every area under 8. After that work
- * the same command scores only what was under 8; --yeniden scores everything again.
+ * the same command scores only what was under 8; --again scores everything again.
  */
 async function cmdScore(args: string[]): Promise<void> {
-  const { opt } = parse(args, [...STEP_FLAGS, 'yeniden']);
-  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'yeniden', ...STEP_FLAGS]);
+  const { opt } = parse(args, [...STEP_FLAGS, 'again']);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'again', ...STEP_FLAGS]);
   await step(opt.repo, opt, (c) => {
     const dir = path.join(c.repo, PLAY_DIR);
-    const shots = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.png') && !/HATA/.test(f)).sort((a, b) => Number(b.startsWith('telefon')) - Number(a.startsWith('telefon')) || a.localeCompare(b)).map((f) => path.join(dir, f)) : [];
+    const shots = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.png') && !/ERROR/.test(f)).sort((a, b) => Number(b.startsWith('phone')) - Number(a.startsWith('phone')) || a.localeCompare(b)).map((f) => path.join(dir, f)) : [];
     if (!shots.length && existsSync(path.join(c.repo, PLAY_FILE))) throw new TaskError('no screenshots yet; run proofmill play first, so the judges see the real screens');
     const measured = readyNow(c.repo)?.lines;
-    if (c.go && !measured) console.log('  not: tam ürün kontrolü bu hâliyle koşmadı; önce `tam` koşarsa puan ölçülene dayanır');
-    return rate(c.repo, c.repo, c.store, shots, measured, 'yeniden' in opt ? undefined : readCard(c.repo), c.go);
+    if (c.go && !measured) console.log('  note: the full product check did not run on this version; if `ready` runs first, the score rests on what was measured');
+    return rate(c.repo, c.repo, c.store, shots, measured, 'again' in opt ? undefined : readCard(c.repo), c.go);
   });
 }
 
-/** proofmill devral --repo DIR [--save]: an app that already exists: what can be checked today, what is missing. No model is called. */
+/** proofmill adopt --repo DIR [--save]: an app that already exists: what can be checked today, what is missing. No model is called. */
 function cmdAdopt(args: string[]): void {
   const { opt } = parse(args, ['save']);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'save']);
@@ -845,8 +845,8 @@ function cmdAdopt(args: string[]): void {
   assertAllowedProject(repo);
   const a = adopt(repo, { save: 'save' in opt });
   a.lines.forEach((l) => console.log(l));
-  a.written.forEach((f) => console.log(`yazıldı: ${f} (commit et)`));
-  console.log(a.ready ? 'hazır: `play`, `tam` ve `puan` bugünkü hâlini ölçer; oradan ne yapılacağını seç' : '✗ satırları bitmeden yeni iş başlamaz');
+  a.written.forEach((f) => console.log(`written: ${f} (commit it)`));
+  console.log(a.ready ? 'ready: `play`, `ready` and `score` measure how it is today; choose from there what to do' : 'no new work starts before the ✗ lines are done');
   if (!a.ready) process.exitCode = 1;
 }
 
@@ -863,11 +863,11 @@ async function cmdPanel(args: string[]): Promise<void> {
   if ('phone' in opt && !phone) throw new TaskError('--phone needs Tailscale on this computer, installed and signed in (tailscale.com/download); the phone itself needs nothing');
   let said = '';
   const p = await openPanel(repo, { port: opt.port ? Number(opt.port) : 4777, phone, onPhone: (a) => {
-    const line = a.url ? `telefonda: ${a.url} (internete açık, şifrenle girilir; bilgisayar uyanık kalmalı)` : a.allow ? `bir kez izin ver: ${a.allow}` : a.error ? `telefon adresi açılamadı: ${a.error}` : '';
+    const line = a.url ? `on the phone: ${a.url} (open to the internet, entered with your password; the computer has to stay awake)` : a.allow ? `allow it once: ${a.allow}` : a.error ? `the phone address could not be opened: ${a.error}` : '';
     if (line && line !== said) console.log(said = line);
   } });
-  console.log(`izleme ekranı: ${p.url} (bu bilgisayar; kapatmak için Ctrl+C)`);
-  if (phone && !hasPassword()) console.log('telefon için önce bu sayfada, "Telefon" bölümünde bir şifre belirle; adres ondan sonra açılır');
+  console.log(`live page: ${p.url} (this computer; Ctrl+C closes it)`);
+  if (phone && !hasPassword()) console.log('for the phone, first set a password on this page under "Phone"; the address opens after that');
   if ('open' in opt) spawnSync(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [p.url], { windowsHide: true });
 }
 
@@ -891,7 +891,7 @@ async function cmdPlay(args: string[]): Promise<void> {
   if (!r.ok) process.exitCode = 1;
 }
 
-/** proofmill tam --repo DIR: is it a finished product? Tests, rules, the robot in every size and state, and what a store asks for. No model is called. */
+/** proofmill ready --repo DIR: is it a finished product? Tests, rules, the robot in every size and state, and what a store asks for. No model is called. */
 async function cmdReady(args: string[]): Promise<void> {
   const { opt } = parse(args);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo']);
@@ -904,7 +904,7 @@ async function cmdReady(args: string[]): Promise<void> {
 }
 
 /**
- * proofmill yonler --repo DIR: opens every docs/proofmill/yonler/*.html, one real screen per design
+ * proofmill directions --repo DIR: opens every docs/proofmill/directions/*.html, one real screen per design
  * direction, on a phone and takes its picture. No model is called.
  */
 async function cmdDirections(args: string[]): Promise<void> {
@@ -913,17 +913,17 @@ async function cmdDirections(args: string[]): Promise<void> {
   if (!opt.repo) throw new TaskError('usage: proofmill directions --repo <dir>');
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
-  const dir = 'docs/proofmill/yonler';
+  const dir = paper(repo, 'directions');
   const pages = existsSync(path.join(repo, dir)) ? readdirSync(path.join(repo, dir)).filter((f) => f.endsWith('.html')).sort() : [];
   if (pages.length < 2) throw new TaskError(`${dir} holds ${pages.length} screen(s); write one .html per direction, three in all`);
-  const r = await play(repo, { bot: false, config: { static: dir, open: `/${pages[0]}`, words: { max: 45 }, flows: pages.map((f) => ({ name: f.replace(/\.html$/, ''), steps: [{ open: `/${f}` }, { wait: 900 }, { shot: 'ekran' }] })) } });
+  const r = await play(repo, { bot: false, config: { static: dir, open: `/${pages[0]}`, words: { max: 45 }, flows: pages.map((f) => ({ name: f.replace(/\.html$/, ''), steps: [{ open: `/${f}` }, { wait: 900 }, { shot: 'screen' }] })) } });
   for (const p of r.problems) console.log(`✗ ${p}`);
-  for (const s of r.shots.filter((f) => /telefon-.*-ekran\.png$/.test(f))) console.log(`resim: ${s}`);
+  for (const s of r.shots.filter((f) => /phone-.*-screen\.png$/.test(f))) console.log(`picture: ${s}`);
   if (!r.ok) process.exitCode = 1;
 }
 
 /** proofmill doctor: can each account start and write a file? No model is called. */
-/** --izin: Windows may show its administrator window for the codex sandbox. */
+/** --permission: Windows may show its administrator window for the codex sandbox. */
 async function cmdDoctor(mayAsk: boolean): Promise<void> {
   const own = hasSettings() ? readSettings() : undefined;
   const found = (await detect({ tryAccounts: true, mayAsk })).filter((f) => !own || own.accounts.some((a) => a.id === f.id));
@@ -934,8 +934,8 @@ async function cmdDoctor(mayAsk: boolean): Promise<void> {
     const accounts = u.agent.startsWith('pool:') ? own!.policy.pools[u.agent.slice(5)].accounts : [u.agent];
     for (const f of found) if (accounts.includes(f.id) && f.signedIn && !f.models.includes(u.model)) gone.add(`${f.id}: ${u.model}`);
   }
-  if (gone.size) console.log(`artık listede olmayan model: ${[...gone].join(', ')}; yeniden kur: ${SETUP}`);
-  if (!own) console.log(`kurulum yapılmamış: ${SETUP}`);
+  if (gone.size) console.log(`model no longer listed: ${[...gone].join(', ')}; set up again: ${SETUP}`);
+  if (!own) console.log(`not set up yet: ${SETUP}`);
   const tried = found.filter((f) => f.works);
   if (gone.size || found.some((f) => !f.signedIn) || (tried.length && !tried.some((f) => f.works!.ok))) process.exitCode = 1;
 }
@@ -951,7 +951,7 @@ function cmdNew(args: string[]): void {
   const title = opt.title.replace(/[<>&"]/g, '');
   cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'web'), dir, { recursive: true });
   renameSync(path.join(dir, '_gitignore'), path.join(dir, '.gitignore'));
-  for (const f of ['package.json', 'index.html', 'docs/proofmill/plan.md', 'docs/proofmill/anlasma.md']) {
+  for (const f of ['package.json', 'index.html', 'docs/proofmill/plan.md', 'docs/proofmill/agreement.md']) {
     const file = path.join(dir, f);
     writeFileSync(file, readFileSync(file, 'utf8').replaceAll('{{name}}', name).replaceAll('{{title}}', title));
   }
@@ -962,7 +962,7 @@ function cmdNew(args: string[]): void {
   console.log(`created ${dir}\nnext: npm install there and commit package-lock.json, then proofmill gates --repo "${dir}" --check`);
 }
 
-/** proofmill kontrol --repo DIR [--base REF]: checks a small change against the state before it and pairs the screens. No model is called. */
+/** proofmill check --repo DIR [--base REF]: checks a small change against the state before it and pairs the screens. No model is called. */
 async function cmdCheck(args: string[]): Promise<void> {
   const { opt } = parse(args);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'base']);
@@ -970,18 +970,18 @@ async function cmdCheck(args: string[]): Promise<void> {
   const repo = path.resolve(opt.repo);
   assertAllowedProject(repo);
   const r = await smallCheck(repo, { since: opt.base, say: (l) => console.log(`… ${l}`) });
-  console.log(`${r.files.length} dosya değişti: ${r.files.slice(0, 8).join(', ')}${r.files.length > 8 ? ' …' : ''}`);
+  console.log(`${r.files.length} file(s) changed: ${r.files.slice(0, 8).join(', ')}${r.files.length > 8 ? ' …' : ''}`);
   for (const g of r.gates) console.log(`${g.ok ? '✓' : '✗'} ${g.name}: ${g.note.split('\n')[0]}`);
   if (r.page) {
-    console.log(`görüntü: ${r.changed.length} değişti, ${r.added.length} yeni, ${r.gone.length} kayboldu, ${r.same} aynı${r.changed.length ? `\n  bak: ${[...r.changed, ...r.added].join(', ')}` : ''}`);
-    console.log(`yan yana: ${r.page}`);
-  } else console.log('robot akışı yok; ekranlar karşılaştırılmadı');
-  console.log(r.ok ? 'bozulan deneme yok' : 'bu değişiklik bir şeyi bozdu; düzelt ya da geri al');
+    console.log(`screens: ${r.changed.length} changed, ${r.added.length} new, ${r.gone.length} gone, ${r.same} the same${r.changed.length ? `\n  look at: ${[...r.changed, ...r.added].join(', ')}` : ''}`);
+    console.log(`side by side: ${r.page}`);
+  } else console.log('no robot flows; the screens were not compared');
+  console.log(r.ok ? 'no test broke' : 'this change broke something; fix it or take it back');
   if (!r.ok) process.exitCode = 1;
 }
 
 /**
- * proofmill uret --repo DIR --kind gorsel|metin (--out FILE "request" | --list FILE) [--ref a.png,b.png] [--dry]:
+ * proofmill make --repo DIR --kind image|text (--out FILE "request" | --list FILE) [--ref a.png,b.png] [--dry]:
  * pictures or texts by the model chosen for them. --list: [{"out":"img/a.png","request":"..."}], at most 8.
  */
 async function cmdMake(args: string[]): Promise<void> {
@@ -1000,13 +1000,13 @@ async function cmdMake(args: string[]): Promise<void> {
   await step(opt.repo, opt, (c) => {
     if (!jobNeeded(c.repo, opt.kind as 'gorsel' | 'metin')) throw new TaskError(`this project's list says it needs no such work; if that changed, the owner can switch it on in the panel or with: needs --repo <dir>`);
     const own = settingsFor(c.repo).answers.set?.[opt.kind];
-    if (opt.kind === 'metin' && (!own || own === 'sohbet')) throw new TaskError('the texts are the chat\'s job here; write them yourself, or choose a model: modeller --repo <dir> --save "metin=claude"');
+    if (opt.kind === 'metin' && (!own || own === 'sohbet')) throw new TaskError('the texts are the chat\'s job here; write them yourself, or choose a model: models --repo <dir> --save "text=claude"');
     if (opt.kind === 'gorsel' && (own === 'sohbet' || own === 'yok')) throw new TaskError(own === 'yok' ? 'drawing is switched off for this project' : 'pictures are the chat\'s job here: use your own tool');
-    return makeStep(c, opt.kind as 'gorsel' | 'metin', items, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')), design: readIf(path.join(c.repo, DESIGN_FILE)), refs: opt.ref?.split(',').map((f) => path.resolve(f.trim())) }).catch((e: Error) => { throw e instanceof PolicyError ? e : new TaskError(e.message); });
+    return makeStep(c, opt.kind as 'gorsel' | 'metin', items, { plan: readIf(path.join(c.repo, 'docs/proofmill/plan.md')), design: readIf(path.join(c.repo, paper(c.repo, 'design'))), refs: opt.ref?.split(',').map((f) => path.resolve(f.trim())) }).catch((e: Error) => { throw e instanceof PolicyError ? e : new TaskError(e.message); });
   });
 }
 
-/** proofmill modeller --repo DIR [--save] ["gorsel=gpt metin=claude kritik=claude:opus ..."]: the models of this project. */
+/** proofmill models --repo DIR [--save] ["image=gpt text=claude critical=claude:opus ..."]: the models of this project. */
 async function cmdModels(args: string[]): Promise<void> {
   const { opt, words } = parse(args, ['save']);
   for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'save']);
@@ -1016,24 +1016,24 @@ async function cmdModels(args: string[]): Promise<void> {
   assertAllowedProject(repo);
   await projectModels(repo, { words, save: 'save' in opt });
   const n = readNeeds(repo);
-  if (n) console.log(`\nBu projede gerekmeyen işler: ${n.jobs.filter((j) => !j.needed).map((j) => JOB_NAMES[j.id]).join(', ') || 'yok'}`);
+  if (n) console.log(`\nJobs this project does not need: ${n.jobs.filter((j) => !j.needed).map((j) => JOB_NAMES[j.id]).join(', ') || 'none'}`);
 }
 
 /**
- * proofmill ihtiyac --repo DIR ["what is wanted"] [--ek] [--dry]: two models list what this work needs and
+ * proofmill needs --repo DIR ["what is wanted"] [--feature] [--dry]: two models list what this work needs and
  * what it will be judged by. Without words it shows the list. --set FILE takes a changed list; --approved
  * makes the draft count, after the owner's yes.
  */
 async function cmdNeeds(args: string[]): Promise<void> {
-  const { opt, words } = parse(args, [...STEP_FLAGS, 'ek', 'approved']);
-  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'ek', 'set', 'approved', ...STEP_FLAGS]);
+  const { opt, words } = parse(args, [...STEP_FLAGS, 'feature', 'approved']);
+  for (const k of Object.keys(opt)) known(`--${k}`, ['repo', 'feature', 'set', 'approved', ...STEP_FLAGS]);
   if (!opt.repo || [!!words, !!opt.set, 'approved' in opt].filter(Boolean).length > 1) throw new TaskError('usage: proofmill needs --repo <dir> [--feature] [--dry] "what is wanted" | --set FILE | --approved');
   const repo = path.resolve(opt.repo);
   if (!existsSync(repo)) throw new TaskError(`${repo} does not exist`);
   assertAllowedProject(repo);
   if (words) {
-    await step(opt.repo, opt, (c) => needsStep(c, words, { feature: 'ek' in opt, agreement: readIf(path.join(repo, AGREEMENT)), map: 'ek' in opt ? buildRepoMap({ cwd: repo, maxTokens: 2_000 }).text : undefined }));
-    if (!('dry' in opt)) console.log(`\nkullanıcıya göster; "tamam" derse: ihtiyac --repo "${repo}" --approved. Değiştirmek isterse panelden ya da --set ile.`);
+    await step(opt.repo, opt, (c) => needsStep(c, words, { feature: 'feature' in opt, agreement: readIf(path.join(repo, paper(repo, 'agreement'))), map: 'feature' in opt ? buildRepoMap({ cwd: repo, maxTokens: 2_000 }).text : undefined }));
+    if (!('dry' in opt)) console.log(`\nshow it to the user; when they say yes: needs --repo "${repo}" --approved. To change it: on the page or with --set.`);
     return;
   }
   if (opt.set) {
@@ -1044,57 +1044,57 @@ async function cmdNeeds(args: string[]): Promise<void> {
       throw new TaskError(`--set: ${(e as Error).message}`);
     }
     needsLines(saveDraft(repo, raw)).forEach((l) => console.log(l));
-    console.log('\ntaslak; kullanıcı "tamam" deyince --approved');
+    console.log('\ndraft; --approved when the user says yes');
     return;
   }
   const draft = readDraft(repo);
   if ('approved' in opt) {
     if (!draft) throw new TaskError('there is no draft to approve; make one first: needs --repo <dir> "what is wanted"');
     approve(repo, draft);
-    console.log('liste onaylandı; iş buna göre yapılır ve puanlanır');
+    console.log('list approved; the work is done and scored by it');
     return;
   }
   const n = readNeeds(repo);
   if (n) needsLines(n).forEach((l) => console.log(l));
-  if (draft) { console.log(`${n ? '\n' : ''}Onay bekleyen taslak`); needsLines(draft).forEach((l) => console.log(l)); }
-  if (!n && !draft) console.log('liste yok; puan herkese aynı 7 başlıktan verilir. Çıkarmak için: ihtiyac --repo <dir> "ne isteniyor"');
+  if (draft) { console.log(`${n ? '\n' : ''}Draft that waits for approval`); needsLines(draft).forEach((l) => console.log(l)); }
+  if (!n && !draft) console.log('no list; the score uses the same 7 topics for everybody. To make one: needs --repo <dir> "what is wanted"');
 }
 
 /** Said before work starts, while the list can still be made. */
-const needsNote = (repo: string): string => (readNeeds(repo) ? 'kriterler: kullanıcının onayladığı liste' : `! bu iş için onaylı kriter yok${readDraft(repo) ? ' (taslak onay bekliyor)' : ''}; puan herkese aynı 7 başlıktan verilir`);
+const needsNote = (repo: string): string => (readNeeds(repo) ? 'criteria: the list the user approved' : `! no approved criteria for this work${readDraft(repo) ? ' (a draft waits for approval)' : ''}; the score uses the same 7 topics for everybody`);
 
-const [cmd, ...rest] = firstNames(process.argv.slice(2));
+const [cmd, ...rest] = commandWords(process.argv.slice(2));
 try {
 const named = rest[rest.indexOf('--repo') + 1];
 if (rest.includes('--repo') && named) note(named); // so the page shows it
 switch (cmd) {
   case 'setup': process.exitCode = await cmdSetup(rest); break;
-  case 'modeller': await cmdModels(rest); break;
-  case 'ihtiyac': await cmdNeeds(rest); break;
-  case 'kontrol': await cmdCheck(rest); break;
-  case 'uret': await cmdMake(rest); break;
-  case 'ekip': await cmdTeam(rest); break;
+  case 'models': await cmdModels(rest); break;
+  case 'needs': await cmdNeeds(rest); break;
+  case 'check': await cmdCheck(rest); break;
+  case 'make': await cmdMake(rest); break;
+  case 'team': await cmdTeam(rest); break;
   case 'skills': await cmdSkills(rest[0]); break;
   case 'review': await cmdReview(rest); break;
   case 'run': await cmdRun(rest); break;
   case 'status': cmdStatus(); break;
-  case 'doctor': await cmdDoctor(rest.includes('--izin')); break;
+  case 'doctor': await cmdDoctor(rest.includes('--permission')); break;
   case 'new': cmdNew(rest); break;
   case 'idea': await cmdIdea(rest); break;
   case 'research': await cmdResearch(rest); break;
   case 'trend': await cmdTrend(rest); break;
   case 'plan-check': await cmdPlanCheck(rest); break;
-  case 'devam': await cmdResume(rest); break;
-  case 'kurallar': cmdRules(rest); break;
+  case 'continue': await cmdResume(rest); break;
+  case 'rules': cmdRules(rest); break;
   case 'deliver': cmdDeliver(rest); break;
   case 'github': cmdGithub(rest); break;
   case 'done': cmdDone(rest); break;
-  case 'tam': await cmdReady(rest); break;
-  case 'yonler': await cmdDirections(rest); break;
-  case 'gece': await cmdNight(rest); break;
-  case 'kalan': await cmdLeftover(rest); break;
-  case 'puan': await cmdScore(rest); break;
-  case 'devral': cmdAdopt(rest); break;
+  case 'ready': await cmdReady(rest); break;
+  case 'directions': await cmdDirections(rest); break;
+  case 'night': await cmdNight(rest); break;
+  case 'leftovers': await cmdLeftover(rest); break;
+  case 'score': await cmdScore(rest); break;
+  case 'adopt': cmdAdopt(rest); break;
   case 'panel': await cmdPanel(rest); break;
   case 'play': await cmdPlay(rest); break;
   case 'look': await cmdLook(rest); break;

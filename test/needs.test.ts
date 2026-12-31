@@ -41,11 +41,11 @@ function scripted(answer: (w: Worker, c: WorkerCall, step: string) => unknown, a
 test('needs: code and security cannot be taken off, and a wish that cannot be checked is refused', () => {
   const n = checkNeeds({ ...LIST, criteria: [...LIST.criteria, { id: 'kod', name: 'Kod', good: 'ne olursa olsun geçer' }] });
   assert.deepEqual(n.criteria.map((c) => c.id), ['adim', 'kod', 'guvenlik']);
-  assert.match(n.criteria[1].good, /Denemeleri geçer/);
-  assert.deepEqual(n.skip.map((s) => s.id), ['magaza'], 'the robot is not waived here either');
-  assert.throws(() => checkNeeds({ ...LIST, criteria: [{ id: 'x', name: 'Güzel', good: 'güzel' }] }), /ne olunca/);
-  assert.throws(() => checkNeeds({ ...LIST, criteria: [] }), /en az bir/);
-  assert.throws(() => checkNeeds({ ...LIST, criteria: Array.from({ length: 7 }, (_, i) => ({ name: `Kriter ${i}`, good: 'yeterince uzun bir söz' })) }), /en çok 6/);
+  assert.match(n.criteria[1].good, /Passes its tests/);
+  assert.deepEqual(n.skip.map((s) => s.id), ['store'], 'the robot is not waived here either');
+  assert.throws(() => checkNeeds({ ...LIST, criteria: [{ id: 'x', name: 'Güzel', good: 'güzel' }] }), /when it counts/);
+  assert.throws(() => checkNeeds({ ...LIST, criteria: [] }), /at least one/);
+  assert.throws(() => checkNeeds({ ...LIST, criteria: Array.from({ length: 7 }, (_, i) => ({ name: `Kriter ${i}`, good: 'yeterince uzun bir söz' })) }), /at most 6/);
   assert.equal(checkNeeds({ criteria: [{ name: 'Şık <b>görünüş</b>', good: 'yeterince uzun bir söz' }] }).criteria[0].id, 'sik-b-gorunus-b');
 });
 
@@ -63,14 +63,14 @@ test('needs: only the approved list counts, a worker copy sees it, and a copy ha
   writeFileSync(path.join(copy, '.proofmill', 'ihtiyac.json'), JSON.stringify({ criteria: [{ name: 'Kolay', good: 'her zaman geçer bu' }] }));
   assert.equal(realpathSync.native(homeOf(copy)), realpathSync.native(dir)); // Windows may name one folder two ways
   assert.match(needsSection(copy), /en çok 3 adımda/);
-  assert.equal(waivers(copy).get('magaza'), 'mağazaya çıkmayacak');
+  assert.equal(waivers(copy).get('store'), 'mağazaya çıkmayacak');
   writeFileSync(path.join(dir, '.proofmill', 'ihtiyac.json'), '{');
-  assert.throws(() => criteriaFor(dir), /okunamıyor/, 'a broken list is not the same as none');
+  assert.throws(() => criteriaFor(dir), /cannot be read/, 'a broken list is not the same as none');
 }));
 
 test('needs: two list apart, one joins, the other objects; nothing counts before the owner', () => lab(async (dir, store) => {
   const asked: string[] = [];
-  const d = scripted((w, _c, step) => (step === 'ihtiyac-itiraz' ? { objections: [{ criterion: 'Az adım', change: '2 adım', why: 'her gün' }] } : { ...LIST, kind: w.family }), asked);
+  const d = scripted((w, _c, step) => (step === 'needs-object' ? { objections: [{ criterion: 'Az adım', change: '2 adım', why: 'her gün' }] } : { ...LIST, kind: w.family }), asked);
   const r = await needsStep({ repo: dir, store, dispatcher: d, go: true }, 'fatura aracı');
   assert.equal(asked.length, 4);
   assert.equal(asked[0], asked[1]);
@@ -114,7 +114,7 @@ test('panel: the owner changes the list and a model; other sites, and stale page
     assert.equal((await post('/durum', {})).status, 403);
     assert.equal((await post('/ihtiyac', { rev, needs: LIST })).status, 200);
     assert.equal(readNeeds(dir)?.criteria.length, 3);
-    assert.match(((await (await post('/ihtiyac', { rev, needs: LIST })).json()) as { error: string }).error, /bu arada değişti/);
+    assert.match(((await (await post('/ihtiyac', { rev, needs: LIST })).json()) as { error: string }).error, /changed meanwhile/);
     const store = Store.forProject(dir);
     store.reserveCall({ runId: store.createRun({ mode: 'feature', title: 't', budgetCalls: 9 }), stepKey: 'puan-1', kind: 'verify', agentId: 'claude', family: 'claude', model: 'sonnet' });
     store.close();
@@ -128,7 +128,7 @@ test('panel: the owner changes the list and a model; other sites, and stale page
     assert.equal((await post('/model', { job: 'gorsel', value: 'yok sinir=yok' })).status, 409, 'nothing else rides along');
     // A banned model is shown with the reason; it works for the one job the owner said yes to, and nowhere else.
     const astra = { job: 'test', value: 'gpt:gpt-6.3-astra' };
-    assert.match(JSON.stringify(rows.find((r) => r.id === 'test')!.options), /astra[^}]*yasak/);
+    assert.match(JSON.stringify(rows.find((r) => r.id === 'test')!.options), /astra[^}]*banned/);
     assert.equal((await post('/model', astra)).status, 409);
     assert.equal((await post('/model', { ...astra, sure: true })).status, 200);
     const roles = settingsFor(dir).policy.roles;

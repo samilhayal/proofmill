@@ -17,7 +17,7 @@ const MAX_IMAGE = 4_000_000;
 
 /** Kinds of apps, by the store's own numbers. */
 export const GENRES: Record<string, number> = {
-  oyun: 6014, saglik: 6013, egitim: 6017, eglence: 6016, finans: 6015, uretkenlik: 6007, sosyal: 6005, yasam: 6012, fotograf: 6008, yemek: 6023, seyahat: 6003, muzik: 6011, alisveris: 6024, spor: 6004, haber: 6009, araclar: 6002, kitap: 6018,
+  games: 6014, health: 6013, education: 6017, entertainment: 6016, finance: 6015, productivity: 6007, social: 6005, lifestyle: 6012, photo: 6008, food: 6023, travel: 6003, music: 6011, shopping: 6024, sports: 6004, news: 6009, utilities: 6002, books: 6018,
 };
 
 export interface ChartApp { id: string; name: string; kind: string; released: string; url: string }
@@ -205,7 +205,7 @@ export async function trendPack(o: { like?: string; genre?: number; dir?: string
       const rising = (await lookUp(ids, o.get)).slice(0, 4 - alike.length).map((a) => ({ ...a, why: 'rising in the store now' }));
       shots = await fetchShots([...alike, ...rising], path.join(dir, 'ekran'), { get: o.get });
     } catch {
-      missing.push('App Store ekranları');
+      missing.push('App Store screens');
     }
   }
   const days = new Set(list.slice(-14).map((s) => s.at.slice(0, 10))).size;

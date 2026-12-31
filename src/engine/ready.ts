@@ -1,4 +1,4 @@
-// `proofmill tam`: is this a finished product or a first try? Every line is measured by the engine or
+// `proofmill ready`: is this a finished product or a first try? Every line is measured by the engine or
 // proven by a robot flow; what a model says about its own work counts for nothing here. A line may be
 // waived with a reason only where an app can honestly do without it, and the owner reads that reason.
 
@@ -13,11 +13,12 @@ import { isClean, productOf } from '../play/product.ts';
 import { TEST_FILE } from '../review/scans.ts';
 import { CHOSEN, CHOSEN_HINT } from './design.ts';
 import { Store } from '../store/db.ts';
-import { readNeeds, WAIVABLE } from './needs.ts';
+import { lineId, readNeeds, WAIVABLE } from './needs.ts';
 import { leftoverLine, leftovers, standing, type Leftover } from './leftover.ts';
 import { passedNames, rulesIn, rulesWithoutTest } from './rules.ts';
+import { paper, papersOf } from '../papers.ts';
 
-export const READY_FILE = 'docs/proofmill/tam-urun.md';
+export const READY_FILE = papersOf('product')[0];
 const RESULT = path.join('.proofmill', 'tam.json');
 const LOOK = path.join('.proofmill', 'ekran.json');
 
@@ -26,7 +27,7 @@ export interface ReadyLine { id: string; label: string; state: LineState; note: 
 export interface Ready { ok: boolean; commit: string; product?: string; lines: ReadyLine[]; /** Findings of the reviews that still have to be fixed; not kept in the file. */ unfixed?: Leftover[] }
 
 const STATES: [id: string, label: string][] = [
-  ['durum-ilk-acilis', 'İlk açılış'], ['durum-bos', 'Boş ekran'], ['durum-yukleniyor', 'Beklerken'], ['durum-hata', 'Hata'], ['durum-cevrimdisi', 'İnternet yokken'],
+  ['state-first-opening', 'First opening'], ['state-empty', 'Empty screen'], ['state-loading', 'While waiting'], ['state-error', 'Error'], ['state-offline', 'Without internet'],
 ];
 /** An app without a network has no slow, failed or offline screen; not every app goes to a store. */
 const MAY_WAIVE = new Set<string>(WAIVABLE);
@@ -36,15 +37,15 @@ export const headOf = (repo: string): string => git(repo, ['rev-parse', 'HEAD'])
 /** The product, and the papers it is measured by: a new rule or a taken back excuse asks for a new check. */
 const basisOf = (repo: string): string | undefined => {
   const product = productOf(repo);
-  const papers = ['plan.md', 'tasarim.md', 'tam-urun.md'].map((f) => { try { return readFileSync(path.join(repo, 'docs/proofmill', f), 'utf8'); } catch { return ''; } });
+  const papers = ['docs/proofmill/plan.md', paper(repo, 'design'), paper(repo, 'product')].map((f) => { try { return readFileSync(path.join(repo, f), 'utf8'); } catch { return ''; } });
   return product && createHash('sha256').update(JSON.stringify([product, ...papers, ...(readNeeds(repo)?.skip ?? [])])).digest('hex');
 };
 
-/** What the owner agreed to leave out, and the "- gizlilik: gerekmez, çünkü ..." lines of the project. */
+/** What the owner agreed to leave out, and the "- privacy: not needed, because ..." lines of the project. */
 export function waivers(repo: string): Map<string, string> {
-  const file = path.join(repo, READY_FILE);
+  const file = path.join(repo, paper(repo, 'product'));
   const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  return new Map([...(readNeeds(repo)?.skip ?? []).map((s): [string, string] => [s.id, s.why]), ...[...text.matchAll(/^\s*-\s*([a-z-]+):\s*gerekmez,?\s*(?:çünkü\s*)?(\S.{5,})$/gmu)].filter((m) => MAY_WAIVE.has(m[1])).map((m): [string, string] => [m[1], m[2].trim()])]);
+  return new Map([...(readNeeds(repo)?.skip ?? []).map((s): [string, string] => [s.id, s.why]), ...[...text.matchAll(/^\s*-\s*([a-z-]+):\s*(?:not needed|gerekmez),?\s*(?:because\s*|çünkü\s*)?(\S.{5,})$/gmu)].filter((m) => MAY_WAIVE.has(lineId(m[1]))).map((m): [string, string] => [lineId(m[1]), m[2].trim()])]);
 }
 
 /** The look belongs to the files whose screens were looked at; pictures of an older build are no look at this one. */
@@ -63,7 +64,7 @@ const readJson = <T>(file: string): T | undefined => {
   }
 };
 
-/** What `tam` found for these very files; undefined when it has not been asked since. */
+/** What `ready` found for these very files; undefined when it has not been asked since. */
 export function readyNow(repo: string): Ready | undefined {
   const r = readJson<Ready>(path.join(repo, RESULT));
   return r?.product && r.product === basisOf(repo) ? r : undefined;
@@ -84,14 +85,15 @@ export async function readyCheck(repo: string, o: { say?: (l: string) => void; p
   const docs = (f: string) => text(`docs/proofmill/${f}`);
 
   const clean = isClean(repo);
-  add('commit', 'Bütün değişiklikler kayıtlı', clean, clean ? 'çalışma klasörü temiz' : 'commit edilmemiş değişiklik var; ölçülen ile teslim edilen aynı olmaz');
-  add('yon', 'Tasarım yönü seçildi', CHOSEN.test(docs('tasarim.md')), CHOSEN.test(docs('tasarim.md')) ? 'kullanıcının seçimi yazılı' : `yazılı değil; ${CHOSEN_HINT}`);
+  add('commit', 'Every change committed', clean, clean ? 'the working folder is clean' : 'there are changes that are not committed; what is measured would not be what is delivered');
+  const design = docs(path.posix.basename(paper(repo, 'design')));
+  add('direction', 'Design direction chosen', CHOSEN.test(design), CHOSEN.test(design) ? 'the user\'s choice is written down' : `not written down; ${CHOSEN_HINT}`);
 
   let robot: PlayResult | undefined;
   const hasPlay = existsSync(path.join(repo, PLAY_FILE));
-  if (!hasPlay) add('robot', 'Robot bütün ekran boylarında', false, `${PLAY_FILE} yok; robot hiçbir ekranı denemedi`);
+  if (!hasPlay) add('robot', 'Robot in every screen size', false, `${PLAY_FILE} is missing; the robot tried no screen`);
   else {
-    say('robot bütün ekran boylarında oynuyor');
+    say('the robot plays in every screen size');
     let r: PlayResult;
     try {
       r = await (o.play ?? ((d) => play(d, { whole: true })))(repo);
@@ -99,71 +101,71 @@ export async function readyCheck(repo: string, o: { say?: (l: string) => void; p
       r = { ok: false, problems: [(e as Error).message.split('\n')[0]], notes: [], shots: [], taps: 0 };
     }
     robot = r;
-    add('robot', 'Robot: her ekran boyu, erişilebilirlik, açılış hızı', r.ok, r.ok ? `${r.shots.length} ekran, sorun yok` : `${r.problems.length} sorun: ${r.problems.slice(0, 4).join(' | ')}`);
+    add('robot', 'Robot: every screen size, accessibility, opening speed', r.ok, r.ok ? `${r.shots.length} screens, no problems` : `${r.problems.length} problems: ${r.problems.slice(0, 4).join(' | ')}`);
     const c = (() => { try { return loadPlay(repo); } catch { return undefined; } })();
-    add('az-yazi', 'Ekran başına yazı ölçülüyor', !!c?.words, c?.words ? `en çok ${c.words.max} kelime` : `sınır yok; ${PLAY_FILE}: "words": {"max": 45}`);
+    add('few-words', 'Words per screen are measured', !!c?.words, c?.words ? `at most ${c.words.max} words` : `no limit; ${PLAY_FILE}: "words": {"max": 45}`);
     for (const [id, label] of STATES) {
       const f = c?.flows.find((x) => x.name === id);
       // A flow with the right name that never makes the state proves nothing.
-      const need = { 'durum-yukleniyor': ['slow'], 'durum-hata': ['fail'], 'durum-cevrimdisi': ['offline'] }[id];
+      const need = { 'state-loading': ['slow'], 'state-error': ['fail'], 'state-offline': ['offline'] }[id];
       // What the user sees has to be checked after the state is made, not before, and while it lasts.
       const made = f && need ? f.steps.findIndex((s) => 'net' in s && need.includes(s.net)) : 0;
       const after = f?.steps.slice(made + (need ? 1 : 0)) ?? [];
       const over = need ? after.findIndex((s) => 'net' in s) : -1;
       const real = made >= 0 && (over < 0 ? after : after.slice(0, over)).some((s) => 'expect' in s);
       const broke = r.problems.some((p) => p.includes(`· ${id}:`));
-      add(id, `Durum: ${label}`, real && !broke, !f ? `robot akışı yok ("${id}")` : !real ? `akış bu durumu göstermiyor (${need ? `{"net":"${need[0]}"} adımı ve ` : ''}ardından bir "expect" gerekir)` : broke ? 'akış geçmiyor' : 'robot gösterdi');
+      add(id, `State: ${label}`, real && !broke, !f ? `no robot flow ("${id}")` : !real ? `the flow does not show this state (it needs ${need ? `a {"net":"${need[0]}"} step and ` : ''}an "expect" after it)` : broke ? 'the flow does not pass' : 'shown by the robot');
     }
   }
-  say('denemeler koşuyor');
+  say('the tests are running');
   const gates = loadGates(repo);
   const measure = (g: Gate) => { const r = runGate(repo, g); return r.fault ? runGate(repo, g) : r; };
   // The robot has already played every flow, in more sizes than its own check does.
-  const runs = new Map<string, GateResult>(gates.map((g) => [g.name, g.kind === 'play' && robot ? { gate: g.name, kind: g.kind, ok: robot.ok, exitCode: robot.ok ? 0 : 1, text: '', stateId: '', valid: true, ...(robot.ok ? {} : { reason: 'robot sorun buldu' }) } : measure(g)]));
+  const runs = new Map<string, GateResult>(gates.map((g) => [g.name, g.kind === 'play' && robot ? { gate: g.name, kind: g.kind, ok: robot.ok, exitCode: robot.ok ? 0 : 1, text: '', stateId: '', valid: true, ...(robot.ok ? {} : { reason: 'the robot found problems' }) } : measure(g)]));
   const red = [...runs].filter(([, r]) => !r.ok);
-  add('denemeler', 'Bütün denemeler', gates.length > 0 && !red.length, red.length ? red.map(([n, r]) => `${n}: ${r.fault ? `${COMPUTER} olabilir (${r.fault}): ` : ''}${(r.reason ?? 'geçmiyor').split('\n')[0]}`).join('; ') : gates.length ? `${gates.length} kontrol geçiyor` : 'hiç deneme yok');
+  add('tests', 'All tests', gates.length > 0 && !red.length, red.length ? red.map(([n, r]) => `${n}: ${r.fault ? `may be a ${COMPUTER} (${r.fault}): ` : ''}${(r.reason ?? 'does not pass').split('\n')[0]}`).join('; ') : gates.length ? `${gates.length} checks pass` : 'no tests at all');
   const rules = rulesIn(repo);
   const passed = passedNames(repo, gates, runs, files.filter((f) => TEST_FILE.test(f)));
   const bare = rulesWithoutTest(rules, passed);
-  add('kurallar', 'Planın her kuralı denendi', rules.length > 0 && !bare.length, !rules.length ? 'planda numaralı kural yok' : bare.length ? `geçen denemesi olmayan: ${bare.map((r) => r.id).join(', ')}` : `${rules.length} kural`);
+  add('rules', 'Every rule of the plan tested', rules.length > 0 && !bare.length, !rules.length ? 'the plan has no numbered rules' : bare.length ? `without a passing test: ${bare.map((r) => r.id).join(', ')}` : `${rules.length} rules`);
 
   const found = standing(openFindings(repo, o.keepIn ?? repo, o.store), passed);
   // What only the owner can settle does not hold up the work, unless it is serious.
   const waits = found.owner.filter((f) => f.severity === 'critical' || f.severity === 'high');
-  const todo = [found.unsorted.length && `${found.unsorted.length} bulguya bakılmadı (kalan)`, found.unfixed.length && `${found.unfixed.length} bulgu düzeltilmedi: ${found.unfixed.slice(0, 4).map((f) => f.tag).join(', ')}`, waits.length && `${waits.length} ciddi bulgu kullanıcının kararını bekliyor`].filter(Boolean);
-  add('kalan', 'Denetimden kalan bulgular', !todo.length, todo.length ? todo.join('; ') : 'açık bulgu yok');
-  lines.push(...found.owner.map((f) => ({ id: 'kalan-karar', label: 'Kararını bekleyen bulgu', state: 'senin' as const, note: leftoverLine(f) })));
-  if (found.left.length) lines.push({ id: 'kalan-birakilan', label: 'Bilerek bırakılan küçük bulgular', state: 'muaf', note: found.left.map(leftoverLine).join(' | ') });
+  const todo = [found.unsorted.length && `${found.unsorted.length} finding(s) not looked at (leftovers)`, found.unfixed.length && `${found.unfixed.length} finding(s) not fixed: ${found.unfixed.slice(0, 4).map((f) => f.tag).join(', ')}`, waits.length && `${waits.length} serious finding(s) wait for the user's decision`].filter(Boolean);
+  add('leftovers', 'Findings left by the reviews', !todo.length, todo.length ? todo.join('; ') : 'no open findings');
+  lines.push(...found.owner.map((f) => ({ id: 'leftovers-decision', label: 'Finding that waits for your decision', state: 'senin' as const, note: leftoverLine(f) })));
+  if (found.left.length) lines.push({ id: 'leftovers-left', label: 'Small findings left on purpose', state: 'muaf', note: found.left.map(leftoverLine).join(' | ') });
 
   const look = readJson<{ product: string; ok: boolean }>(path.join(repo, LOOK));
   const seen = !!look?.product && look.product === productOf(repo);
-  add('bakis', 'Başka model ekranlara baktı', seen && look!.ok, !seen ? 'bu sürümün ekranlarına bakılmadı: look' : look!.ok ? 'ciddi madde yok' : 'ciddi madde var: docs/proofmill/ekran-incelemesi.md');
+  add('looked', 'Another model looked at the screens', seen && look!.ok, !seen ? 'the screens of this version were not looked at: look' : look!.ok ? 'nothing serious' : 'serious points: docs/proofmill/screen-review.md');
 
   // Tests and notes may say anything; what ships may not hold leftovers.
   const shipped = files.filter((f) => /\.(ts|tsx|js|jsx|mjs|html|vue|svelte)$/.test(f) && !TEST_FILE.test(f) && !/(^|\/)(docs|scripts|test|tests|e2e)\//.test(f));
   const left = shipped.filter((f) => /lorem ipsum|\b(TODO|FIXME|coming soon|placeholder text)\b|çok yakında/i.test(text(f)));
-  add('artik', 'Yarım iş izi yok', !left.length, left.length ? `yarım iş izi: ${left.slice(0, 5).join(', ')}` : 'TODO, "yakında" ya da örnek yazı yok');
+  add('half-done', 'No traces of half-done work', !left.length, left.length ? `traces of half-done work: ${left.slice(0, 5).join(', ')}` : 'no TODO, "coming soon" or sample text');
 
   const app = readJson<Expo>(path.join(repo, 'app.json'))?.expo;
   const there = (f: string | undefined) => !!f && existsSync(path.join(repo, f));
   if (app) {
-    add('ikon', 'Uygulama ikonu', there(app.icon), there(app.icon) ? app.icon! : 'app.json "icon" yok ya da dosyası eksik');
+    add('icon', 'App icon', there(app.icon), there(app.icon) ? app.icon! : 'app.json has no "icon", or its file is missing');
     const splash = !!app.splash || JSON.stringify(app.plugins ?? []).includes('expo-splash-screen');
-    const missing = [!app.name && 'ad', !app.version && 'sürüm', !app.ios?.bundleIdentifier && !app.android?.package && 'uygulama kimliği', !splash && 'açılış ekranı'].filter(Boolean);
-    add('kimlik', 'Uygulama kimliği', !missing.length, missing.length ? `app.json eksik: ${missing.join(', ')}` : `${app.name} ${app.version}`);
+    const missing = [!app.name && 'name', !app.version && 'version', !app.ios?.bundleIdentifier && !app.android?.package && 'app identifier', !splash && 'splash screen'].filter(Boolean);
+    add('identity', 'App identity', !missing.length, missing.length ? `missing in app.json: ${missing.join(', ')}` : `${app.name} ${app.version}`);
   } else {
     const pages = files.filter((f) => /\.html$|(^|\/)(layout|_document|_app|root)\.[jt]sx?$|(^|\/)metadata\./.test(f)).map(text).join('\n');
     const icon = /rel=["'][^"']*icon/.test(pages) || files.some((f) => /(^|\/)(favicon|icon)\.(ico|svg|png)$/.test(f));
-    add('ikon', 'Site ikonu', icon, icon ? 'var' : 'sekme ikonu yok');
-    const missing = [!/<html[^>]*\blang=/.test(pages) && 'dil (lang)', !/name=["']viewport["']|viewport/.test(pages) && 'viewport', !/og:image|openGraph/.test(pages) && 'paylaşım resmi (og:image)'].filter(Boolean);
-    add('kimlik', 'Sayfa kimliği', !missing.length, missing.length ? `eksik: ${missing.join(', ')}` : 'dil, viewport, paylaşım resmi var');
+    add('icon', 'Site icon', icon, icon ? 'there' : 'no tab icon');
+    const missing = [!/<html[^>]*\blang=/.test(pages) && 'language (lang)', !/name=["']viewport["']|viewport/.test(pages) && 'viewport', !/og:image|openGraph/.test(pages) && 'share picture (og:image)'].filter(Boolean);
+    add('identity', 'Page identity', !missing.length, missing.length ? `missing: ${missing.join(', ')}` : 'language, viewport and share picture are there');
   }
   const privacy = files.filter((f) => /(privacy|gizlilik)[^/]*\.(md|html|tsx?|jsx?)$|(privacy|gizlilik)\//i.test(f) && !TEST_FILE.test(f));
-  add('gizlilik', 'Gizlilik sayfası', !!privacy.length, privacy[0] ?? 'yok');
+  add('privacy', 'Privacy page', !!privacy.length, privacy[0] ?? 'missing');
   if (app) {
-    const store = files.filter((f) => /^(store|magaza|docs\/proofmill\/magaza)\/.*\.(png|jpe?g)$/i.test(f));
-    add('magaza', 'Mağaza resimleri', store.length >= 3, store.length >= 3 ? `${store.length} resim` : `${store.length} resim var, en az 3 gerekir: docs/proofmill/magaza/`);
-    lines.push({ id: 'telefon', label: 'Gerçek telefonda deneme', state: 'senin', note: 'robot bunu yapamaz' }, { id: 'onay', label: 'Mağaza onayı', state: 'senin', note: 'başvuruyu ve cevabı yalnız hesap sahibi verir' });
+    const store = files.filter((f) => /^(store|magaza|docs\/proofmill\/(?:store|magaza))\/.*\.(png|jpe?g)$/i.test(f));
+    add('store', 'Store pictures', store.length >= 3, store.length >= 3 ? `${store.length} pictures` : `${store.length} pictures, at least 3 are needed: docs/proofmill/store/`);
+    lines.push({ id: 'real-phone', label: 'Try it on a real phone', state: 'senin', note: 'the robot cannot do this' }, { id: 'store-approval', label: 'Store approval', state: 'senin', note: 'only the account\'s owner can apply and answer' });
   }
   const out: Ready = { ok: lines.every((l) => l.state !== 'eksik'), commit: headOf(repo), product: basisOf(repo), lines };
   for (const home of new Set([repo, o.keepIn ?? repo])) {
@@ -187,6 +189,6 @@ function openFindings(repo: string, home: string, given?: Store): Leftover[] {
 
 const MARK: Record<LineState, string> = { tamam: '✓', eksik: '✗', muaf: '·', senin: '☐' };
 export const readyText = (r: Ready): string[] => [
-  ...r.lines.map((l) => `${MARK[l.state]} ${l.label}: ${l.state === 'muaf' ? 'gerekmez, ' : ''}${l.note}`),
-  r.ok ? `tam ürün${r.lines.some((l) => l.state === 'senin') ? '; ☐ satırları kullanıcının adımı' : ''}${r.lines.some((l) => l.state === 'muaf') ? '; · satırlarındaki gerekçeleri kullanıcıya söyle' : ''}` : `${r.lines.filter((l) => l.state === 'eksik').length} eksik var; iş bitmiş sayılmaz`,
+  ...r.lines.map((l) => `${MARK[l.state]} ${l.label}: ${l.state === 'muaf' ? 'not needed, ' : ''}${l.note}`),
+  r.ok ? `full product${r.lines.some((l) => l.state === 'senin') ? '; ☐ lines are steps for the user' : ''}${r.lines.some((l) => l.state === 'muaf') ? '; tell the user the reasons on the · lines' : ''}` : `${r.lines.filter((l) => l.state === 'eksik').length} missing; the work does not count as finished`,
 ];

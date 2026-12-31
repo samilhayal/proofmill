@@ -1,4 +1,4 @@
-// node scripts/kisisel-iz.mjs: looks for its user's own traces before this repository is shared: name,
+// node scripts/own-traces.mjs: looks for its user's own traces before this repository is shared: name,
 // e-mail, home folder, blocked projects and extra accounts, in every file and in the git history.
 // The words come from this machine, so none of them is written here.
 
@@ -32,11 +32,11 @@ const report = (where, text) => {
 };
 for (const f of git('ls-files', '-co', '-z', '--exclude-standard').split('\0')) {
   if (!f || !existsSync(f) || !statSync(f).isFile()) continue;
-  report('dosya adı', f);
+  report('file name', f);
   report(f, readFileSync(f, 'utf8'));
 }
 const inFiles = found;
 const past = plain(git('log', '--all', '-p', '--format=%an %ae %cn %ce %B'));
 const inHistory = look.filter((w) => past.includes(w));
-console.log(`dosyalarda: ${inFiles || 'yok'}\ngit geçmişinde: ${inHistory.length ? `${inHistory.length} kelime` : 'yok'}`);
+console.log(`in the files: ${inFiles || 'none'}\nin the git history: ${inHistory.length ? `${inHistory.length} words` : 'none'}`);
 process.exitCode = inFiles || inHistory.length ? 1 : 0;

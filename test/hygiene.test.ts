@@ -121,7 +121,7 @@ test('the chat writes, another family tests and reviews; a hole goes back to the
     assert.match(notes[1], /runs text as code/);
     assert.ok(asked.length >= 2 && asked.every(([, avoid]) => avoid === 'claude'), JSON.stringify(asked));
     assert.ok(asked.some(([role]) => role === 'review_of_claude'));
-    assert.ok(!existsSync(path.join(p.dir, '.proofmill/masa/task-1.md')));
+    assert.ok(!existsSync(path.join(p.dir, '.proofmill/desk/task-1.md')));
     assert.equal(handBack(p.dir, 1, 'late'), false, 'no task waits any more');
   } finally {
     store.close();

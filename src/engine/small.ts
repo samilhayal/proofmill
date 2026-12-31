@@ -1,4 +1,4 @@
-// `proofmill kontrol`: what a small change by the chat did, without a model. The project's checks and
+// `proofmill check`: what a small change by the chat did, without a model. The project's checks and
 // the robot run on the project as it was and as it is now; what broke is said, and every screen the
 // robot photographed is put side by side. Added because the first real app broke on such a change,
 // made after the factory was done (2026-12-29).
@@ -12,7 +12,7 @@ import { ensureNoPushHooks, linkNodeModules, resolveCommit, withReadWorktree } f
 import { makeGit } from './task-run.ts';
 import { TaskError } from './task-types.ts';
 
-export const COMPARE_DIR = path.join('.proofmill', 'karsilastirma');
+export const COMPARE_DIR = path.join('.proofmill', 'comparison');
 
 export interface SmallCheck {
   ok: boolean;
@@ -50,43 +50,43 @@ export async function smallCheck(repo: string, o: { since?: string; gates?: Gate
 
   const out = path.join(repo, COMPARE_DIR);
   rmSync(out, { recursive: true, force: true });
-  for (const d of ['once', 'simdi']) mkdirSync(path.join(out, d), { recursive: true });
+  for (const d of ['before', 'now']) mkdirSync(path.join(out, d), { recursive: true });
   const keep = (dir: string, name: string) => { for (const f of pictures(path.join(dir, PLAY_DIR))) cpSync(path.join(dir, PLAY_DIR, f), path.join(out, name, f)); };
 
   const gates = o.gates ?? loadGates(repo);
   if (!gates.length) throw new TaskError('no checks in this project; see proofmill gates --repo');
-  say(`önceki hâl (${before.slice(0, 8)}) ölçülüyor`);
+  say(`measuring the earlier version (${before.slice(0, 8)})`);
   const was = await withReadWorktree(repo, before, async (wt) => {
     linkNodeModules(wt);
     const r = new Map<string, GateResult>((o.gates ?? loadGates(wt.dir)).map((g) => [g.name, runGate(wt.dir, g)]));
-    keep(wt.dir, 'once');
+    keep(wt.dir, 'before');
     return r;
   });
-  say('şimdiki hâl deneniyor');
+  say('testing the present version');
   rmSync(path.join(repo, PLAY_DIR), { recursive: true, force: true }); // never show pictures of an earlier run
   const res: SmallCheck = { ok: true, before, files, gates: [], changed: [], added: [], gone: [], same: 0 };
   for (const g of gates) {
     const now = runGate(repo, g);
     const old = was.get(g.name);
     const v = g.kind === 'test' && old ? compareToBaseline(baselineOf(old), now) : compareOtherGate(old, now);
-    res.gates.push({ name: g.name, ok: !v.blocking, note: now.ok ? 'geçti' : v.blocking ? v.reason : `önceden de kırmızıydı: ${now.reason ?? ''}` });
+    res.gates.push({ name: g.name, ok: !v.blocking, note: now.ok ? 'passed' : v.blocking ? v.reason : `it was red before too: ${now.reason ?? ''}` });
     if (v.blocking) res.ok = false;
   }
-  for (const name of was.keys()) if (!gates.some((g) => g.name === name)) { res.ok = false; res.gates.push({ name, ok: false, note: 'bu değişiklik denemeyi kaldırıyor' }); }
-  keep(repo, 'simdi');
+  for (const name of was.keys()) if (!gates.some((g) => g.name === name)) { res.ok = false; res.gates.push({ name, ok: false, note: 'this change removes the check' }); }
+  keep(repo, 'now');
 
-  const [a, b] = ['once', 'simdi'].map((d) => pictures(path.join(out, d)));
+  const [a, b] = ['before', 'now'].map((d) => pictures(path.join(out, d)));
   for (const f of b) {
     if (!a.includes(f)) res.added.push(f);
-    else if (readFileSync(path.join(out, 'once', f)).equals(readFileSync(path.join(out, 'simdi', f)))) res.same++;
+    else if (readFileSync(path.join(out, 'before', f)).equals(readFileSync(path.join(out, 'now', f)))) res.same++;
     else res.changed.push(f);
   }
   res.gone = a.filter((f) => !b.includes(f));
   if (a.length || b.length) {
-    const cell = (d: string, f: string, there: boolean) => `<figure><figcaption>${d === 'once' ? 'Önce' : 'Şimdi'}</figcaption>${there ? `<img src="${d}/${encodeURIComponent(f)}" alt="">` : '<p>yok</p>'}</figure>`;
-    const rows = (title: string, list: string[]) => (list.length ? `<h2>${title} (${list.length})</h2>${list.map((f) => `<h3>${esc(f.replace(/\.png$/, ''))}</h3><div>${cell('once', f, a.includes(f))}${cell('simdi', f, b.includes(f))}</div>`).join('')}` : '');
+    const cell = (d: string, f: string, there: boolean) => `<figure><figcaption>${d === 'before' ? 'Before' : 'Now'}</figcaption>${there ? `<img src="${d}/${encodeURIComponent(f)}" alt="">` : '<p>none</p>'}</figure>`;
+    const rows = (title: string, list: string[]) => (list.length ? `<h2>${title} (${list.length})</h2>${list.map((f) => `<h3>${esc(f.replace(/\.png$/, ''))}</h3><div>${cell('before', f, a.includes(f))}${cell('now', f, b.includes(f))}</div>`).join('')}` : '');
     res.page = path.join(out, 'index.html');
-    writeFileSync(res.page, `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Önce ve şimdi</title><style>body{font:16px system-ui;margin:24px;background:#fff;color:#111}div{display:flex;gap:16px;align-items:start}figure{margin:0;flex:1;max-width:640px}img{max-width:100%;border:1px solid #999}</style><h1>Önce ve şimdi</h1>${rows('Değişen', res.changed)}${rows('Yeni', res.added)}${rows('Kaybolan', res.gone)}<p>Aynı kalan: ${res.same}</p></html>\n`);
+    writeFileSync(res.page, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Before and now</title><style>body{font:16px system-ui;margin:24px;background:#fff;color:#111}div{display:flex;gap:16px;align-items:start}figure{margin:0;flex:1;max-width:640px}img{max-width:100%;border:1px solid #999}</style><h1>Before and now</h1>${rows('Changed', res.changed)}${rows('New', res.added)}${rows('Gone', res.gone)}<p>The same: ${res.same}</p></html>\n`);
   }
   return res;
 }

@@ -10,8 +10,8 @@ title.textContent = document.title;
 const line = document.createElement('p');
 line.id = 'count';
 const button = document.createElement('button');
-button.textContent = 'Başla';
-const show = () => { line.textContent = `Başlangıç sayısı: ${count}`; };
+button.textContent = 'Start';
+const show = () => { line.textContent = `Starts: ${count}`; };
 button.addEventListener('click', () => {
   count += 1;
   visits.store(count);

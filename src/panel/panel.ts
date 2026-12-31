@@ -23,6 +23,7 @@ import { cookieFor, forgetPhones, hasPassword, isIn, login, MIN_PASSWORD, phones
 import { idOf, lastAt, projects } from './projects.ts';
 import type { Store } from '../store/db.ts';
 import { openLedger, readCodexLimits, usedNow } from '../store/ledger.ts';
+import { shown } from '../words.ts';
 
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'panel.html');
 const DOOR = path.join(path.dirname(PAGE), 'giris.html');
@@ -52,27 +53,31 @@ export interface PanelState {
 }
 
 const STEP: [RegExp, string][] = [
-  [/^puan/, 'puanlıyor'], [/research-argue/, 'araştırmayı tartışıyor'], [/^research/, 'araştırıyor'], [/^idea/, 'fikri tartışıyor'], [/plan/, 'planı denetliyor'], [/^look/, 'ekranlara bakıyor'],
-  [/accept|critic|test|repro/, 'denemeleri yazıyor'], [/review|rebut|security/, 'kodu denetliyor'], [/fix/, 'düzeltiyor'], [/produce/, 'kodu yazıyor'], [/make|image/, 'resim ya da yazı hazırlıyor'],
-  [/takılan|çözemedi|eksikler|kıpırdamıyor/, 'nöbette, karar veriyor'], [/diagnos/, 'takılan işe bakıyor'],
+  [/^puan|^score/, 'scoring'], [/research-argue/, 'arguing over the research'], [/^research/, 'researching'], [/^idea/, 'arguing over the idea'], [/^ihtiyac|^needs/, 'listing what the work needs'], [/plan/, 'checking the plan'], [/^look/, 'looking at the screens'],
+  [/accept|critic|test|repro/, 'writing the tests'], [/review|rebut|security/, 'reviewing the code'], [/fix/, 'fixing'], [/produce/, 'writing the code'], [/make|image/, 'making pictures or texts'],
+  [/stuck part|settle it|missing|nothing moves|takılan|çözemedi|eksikler|kıpırdamıyor/, 'on watch, deciding'], [/diagnos/, 'looking at what is stuck'],
 ];
-const said = (step: string | null) => STEP.find(([re]) => re.test(step ?? ''))?.[1] ?? step ?? 'çalışıyor';
+const said = (step: string | null) => STEP.find(([re]) => re.test(step ?? ''))?.[1] ?? step?.replace(/-/g, ' ') ?? 'working';
 const utc = (s: string) => Date.parse(`${s.replace(' ', 'T')}Z`);
 const readJson = <T>(file: string): T | undefined => { try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return undefined; } };
 
 interface Live { pid: number; began: number; doing: string; sleepsUntil?: number; events: string[]; owner: string[]; parts: { id: string; state: string; ok: boolean; title: string }[] }
 interface CallRow { step_key: string | null; agent_id: string; model: string | null; ok: number; duration_ms: number; error: string | null; at: string; status: string; task_id: number | null }
 
+/** What the night writes down as it goes; the second place is where earlier versions had it. */
+export const LIVE = [path.join('night', 'live.json'), path.join('gece', 'canli.json')];
+const liveFile = (repo: string) => { const [now, before] = LIVE.map((f) => path.join(repo, '.proofmill', f)); return existsSync(now) ? now : before; };
+
 /** The process of a night run that is still at work here. */
 export function nightPid(repo: string): number | undefined {
-  const l = readJson<Live>(path.join(repo, '.proofmill', 'gece', 'canli.json'));
-  return l && alive(l.pid) && !/^(bitti|durdu)/.test(l.doing) ? l.pid : undefined;
+  const l = readJson<Live>(liveFile(repo));
+  return l && alive(l.pid) && !/^(finished|stopped|bitti|durdu)/.test(l.doing) ? l.pid : undefined;
 }
 
 /** Everything the page shows, read fresh. A project the factory never worked in gives an empty page. */
 export function panelState(repo: string, now = Date.now(), withAccounts = true): PanelState {
-  const s: PanelState = { project: path.basename(repo), doing: 'iş yok', running: false, parts: [], now: [], accounts: [], scores: [], rev: needsRev(repo), owner: [], log: [] };
-  const live = readJson<Live>(path.join(repo, '.proofmill', 'gece', 'canli.json'));
+  const s: PanelState = { project: path.basename(repo), doing: 'no work', running: false, parts: [], now: [], accounts: [], scores: [], rev: needsRev(repo), owner: [], log: [] };
+  const live = readJson<Live>(liveFile(repo));
   const night = nightPid(repo) !== undefined;
   const file = path.join(repo, '.proofmill', 'state.db');
   let db: DatabaseSync | undefined;
@@ -90,18 +95,18 @@ export function panelState(repo: string, now = Date.now(), withAccounts = true):
         return { id: p.id, title: p.title, state: at, ...(d && !d.ok ? { note: d.note.split('\n')[0].slice(0, 160) } : {}) };
       });
       const single = open.filter((c) => c.kind === 'task').map((c) => c.data as TaskCheckpoint);
-      if (!s.parts.length) s.parts = single.map((t, i) => ({ id: `is-${i + 1}`, title: t.options.request.split('\n')[0].slice(0, 90), state: 'suruyor' as const }));
+      if (!s.parts.length) s.parts = single.map((t, i) => ({ id: `task-${i + 1}`, title: t.options.request.split('\n')[0].slice(0, 90), state: 'suruyor' as const }));
       s.running = night || open.length > 0;
-      s.doing = night ? live!.doing : team ? 'parçalar yazılıyor' : single.length ? 'bir iş yapılıyor' : live?.doing ?? s.doing;
+      s.doing = night ? live!.doing : team ? 'writing the parts' : single.length ? 'doing one task' : live?.doing ?? s.doing;
 
       const calls = db.prepare('SELECT step_key, agent_id, model, ok, duration_ms, error, at, status, task_id FROM calls ORDER BY id DESC LIMIT 60').all() as unknown as CallRow[];
       // A call that a killed process left behind would look busy for ever.
       const longest = CALL_TIMEOUT_MS.high + 2 * 60_000;
       const busy = calls.filter((c) => c.status === 'pending' && now - utc(c.at) < longest);
-      s.now = busy.map((c) => ({ who: c.model ?? c.agent_id, what: said(c.step_key), since: utc(c.at) }));
+      s.now = busy.map((c) => ({ who: c.model ?? shown(c.agent_id), what: said(c.step_key), since: utc(c.at) }));
       s.running ||= busy.length > 0;
-      if (busy.length && s.doing === 'iş yok') s.doing = said(busy[0].step_key);
-      s.log = calls.filter((c) => c.status !== 'pending').map((c) => ({ at: utc(c.at) + c.duration_ms, text: `${c.model ?? c.agent_id} · ${said(c.step_key)} · ${Math.max(1, Math.round(c.duration_ms / 60_000))} dk${c.ok ? '' : `: ${(c.error ?? 'olmadı').split('\n')[0].slice(0, 160)}`}`, ok: c.ok === 1 }));
+      if (busy.length && s.doing === 'no work') s.doing = said(busy[0].step_key);
+      s.log = calls.filter((c) => c.status !== 'pending').map((c) => ({ at: utc(c.at) + c.duration_ms, text: `${c.model ?? shown(c.agent_id)} · ${said(c.step_key)} · ${Math.max(1, Math.round(c.duration_ms / 60_000))} min${c.ok ? '' : `: ${(c.error ?? 'it failed').split('\n')[0].slice(0, 160)}`}`, ok: c.ok === 1 }));
 
       // A part's time is its model calls; the checks between them come on top, so this is a lower guess.
       const spent = db.prepare("SELECT SUM(c.duration_ms) AS ms FROM calls c JOIN tasks t ON t.id = c.task_id WHERE t.status = 'tamamlandi' AND c.status = 'done' GROUP BY c.task_id ORDER BY c.task_id DESC LIMIT 8").all() as { ms: number }[];
@@ -119,7 +124,7 @@ export function panelState(repo: string, now = Date.now(), withAccounts = true):
     const [, h, m, text] = /^(\d\d):(\d\d) (.*)$/s.exec(e) ?? [, '0', '0', e];
     const day = new Date(now);
     day.setHours(Number(h), Number(m), 0, 0);
-    return { at: day.getTime() > now + 60_000 ? day.getTime() - 86_400_000 : day.getTime(), text: String(text), ok: !/hata|yok \(|okunamadı|edilmedi/.test(String(text)) };
+    return { at: day.getTime() > now + 60_000 ? day.getTime() - 86_400_000 : day.getTime(), text: String(text), ok: !/error|^no watch|could not|not delivered/.test(String(text)) };
   }));
   s.log.sort((a, b) => b.at - a.at);
   s.log = s.log.slice(0, 60);
@@ -172,12 +177,12 @@ async function body(req: IncomingMessage, max = MAX_BODY): Promise<Record<string
   let text = '';
   for await (const part of req) {
     text += part;
-    if (text.length > max) throw new NeedsError('gönderilen çok uzun');
+    if (text.length > max) throw new NeedsError('what was sent is too long');
   }
   try {
     return Object(JSON.parse(text)) as Record<string, unknown>;
   } catch {
-    throw new NeedsError('gönderilen okunamadı');
+    throw new NeedsError('what was sent cannot be read');
   }
 }
 
@@ -195,7 +200,7 @@ export async function openPanel(first: string, o: { port: number; phone?: Outsid
     if (url === '/sifre') { await setPassword(b.password); await goOut(); return phone(); }
     if (url === '/telefonlari-cikar') { forgetPhones(); return phone(); }
     if (url === '/ihtiyac') {
-      if (b.rev !== needsRev(repo)) throw new NeedsError('liste bu arada değişti; sayfa yenilendi, bir daha bak');
+      if (b.rev !== needsRev(repo)) throw new NeedsError('the list changed meanwhile; the page was refreshed, look again');
       approve(repo, b.needs);
       return choices(repo);
     }
@@ -203,8 +208,8 @@ export async function openPanel(first: string, o: { port: number; phone?: Outsid
     // One known job and one value: nothing else of the settings can be written in the same line.
     const row = jobChoices(repo, await models()).find((r) => r.id === job);
     const pick = row?.options.find((x) => x.value === value);
-    if (!pick) throw new SettingsError('bu iş için böyle bir seçenek yok');
-    if (pick.over && b.sure !== true) throw new SettingsError(`bu model sınırının dışında (${pick.over}); önce onaylaman gerekir`);
+    if (!pick) throw new SettingsError('there is no such choice for this job');
+    if (pick.over && b.sure !== true) throw new SettingsError(`this model is outside your limits (${pick.over}); you have to agree first`);
     const many = job === 'kod' && value !== 'sohbet' && value !== 'oneri' ? /\*\d$/.exec(readSet(repo, 'kod'))?.[0] ?? '' : '';
     await projectModels(repo, { words: `${job}=${value}${many}`, save: true, find: models, say: () => {}, ...(pick.over ? { allow: [String(job), String(value)] as [string, string] } : {}) });
     return jobChoices(repo, await models());
@@ -216,7 +221,7 @@ export async function openPanel(first: string, o: { port: number; phone?: Outsid
     if (!(outside ? [o.phone!.host] : hosts).includes(req.headers.host ?? '') || !['GET', 'POST'].includes(req.method ?? '')) { res.writeHead(403, head).end(); return; }
     if (at.pathname === '/icon.png') { res.writeHead(200, { ...head, 'content-type': 'image/png' }).end(readFileSync(ICON)); return; }
     const json = (code: number, x: unknown) => { res.writeHead(code, { ...head, 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(x)); };
-    const failed = (e: Error) => { if (!res.headersSent) json(e instanceof NeedsError || e instanceof SettingsError ? 409 : 500, { error: e instanceof NeedsError || e instanceof SettingsError ? e.message : 'olmadı; terminaldeki hataya bak' }); };
+    const failed = (e: Error) => { if (!res.headersSent) json(e instanceof NeedsError || e instanceof SettingsError ? 409 : 500, { error: e instanceof NeedsError || e instanceof SettingsError ? e.message : 'it failed; see the error in the terminal' }); };
     const wanted = at.searchParams.get('p');
     const repo = wanted === null ? first : projects(first).find((p) => idOf(p) === wanted);
     const origin = `${outside ? 'https' : 'http'}://${req.headers.host}`;
@@ -224,8 +229,8 @@ export async function openPanel(first: string, o: { port: number; phone?: Outsid
     if (outside && !isIn(req.headers.cookie)) {
       if (req.method === 'POST' && at.pathname === '/giris' && ours) {
         body(req, 1_024).then((b) => login(b.password)).then((r) => {
-          if ('token' in r) { res.setHeader('set-cookie', cookieFor(r.token)); json(200, {}); } else if ('waitMs' in r) json(429, { error: `Çok deneme yapıldı; ${r.waitMs < 60_000 ? 'birazdan' : `${Math.ceil(r.waitMs / 60_000)} dakika sonra`} yeniden dene` });
-          else json(401, { error: 'Şifre yanlış' });
+          if ('token' in r) { res.setHeader('set-cookie', cookieFor(r.token)); json(200, {}); } else if ('waitMs' in r) json(429, { error: `Too many tries; try again ${r.waitMs < 60_000 ? 'in a moment' : `in ${Math.ceil(r.waitMs / 60_000)} minutes`}` });
+          else json(401, { error: 'Wrong password' });
         }).catch(failed);
       } else if (req.method === 'GET' && at.pathname === '/') res.writeHead(200, { ...head, 'content-type': 'text/html; charset=utf-8' }).end(readFileSync(DOOR));
       else res.writeHead(401, head).end();

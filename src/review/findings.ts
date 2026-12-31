@@ -6,6 +6,7 @@
 // Transitions are atomic (BEGIN IMMEDIATE + status check), so two actors cannot both move one finding.
 
 import type { Store } from '../store/db.ts';
+import { shown } from '../words.ts';
 
 export type FindingStatus = 'tespit' | 'kanitlandi' | 'duzeltildi' | 'dogrulandi';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'preference';
@@ -73,14 +74,14 @@ export function transition(store: Store, id: number, to: FindingStatus, proof: P
 
 function transitionIn(store: Store, id: number, to: FindingStatus, proof: Proof): FindingRow {
   const f = getFinding(store, id);
-  if (NEXT[f.status] !== to) throw new FindingError(`finding ${id}: ${f.status} → ${to} is not allowed`);
+  if (NEXT[f.status] !== to) throw new FindingError(`finding ${id}: ${shown(f.status)} → ${shown(to)} is not allowed`);
   if (to === 'duzeltildi') {
-    if (!proof.stateId?.trim()) throw new FindingError(`finding ${id}: duzeltildi needs the code state of the fix`);
+    if (!proof.stateId?.trim()) throw new FindingError(`finding ${id}: "fixed" needs the code state of the fix`);
   } else {
     if (!proof.evidenceId) throw new FindingError(`finding ${id}: ${to} needs recorded evidence`);
     const e = store.evidenceById(proof.evidenceId);
     if (!e || e.taskId !== f.task_id) throw new FindingError(`finding ${id}: evidence ${proof.evidenceId} is not from task ${f.task_id}`);
-    if (to === 'dogrulandi' && !e.ok) throw new FindingError(`finding ${id}: dogrulandi needs passing evidence`);
+    if (to === 'dogrulandi' && !e.ok) throw new FindingError(`finding ${id}: verified needs passing evidence`);
     if (to === 'dogrulandi' && e.stateId !== f.fixed_state) throw new FindingError(`finding ${id}: evidence ${proof.evidenceId} is for state ${e.stateId}, not the fix state ${f.fixed_state}`);
   }
   const history = [...(JSON.parse(f.history) as unknown[]), { from: f.status, to, proof, at: new Date().toISOString() }];

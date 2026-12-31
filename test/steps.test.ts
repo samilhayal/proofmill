@@ -47,7 +47,7 @@ test('idea: two families answer apart, then argue once over every answer; a miss
   await withStep({ idea_gpt: voice('gpt'), idea_gemini: voice('gemini') }, async (c, calls) => {
     const r = await ideaStep(c, 'bir oyun', '', 'claude-fikri');
     assert.equal(r.ok, true);
-    assert.deepEqual(r.files.map((f) => path.basename(f)), ['fikir-gemini.md', 'fikir-gpt.md', 'tartisma-gemini.md', 'tartisma-gpt.md']);
+    assert.deepEqual(r.files.map((f) => path.basename(f)), ['argument-gemini.md', 'argument-gpt.md', 'idea-gemini.md', 'idea-gpt.md']);
     assert.equal(calls.length, 4);
     assert.equal(calls[0].call.prompt, calls[1].call.prompt);
     assert.doesNotMatch(calls[0].call.prompt, /claude-fikri|-ilk/, 'the first round is blind');
@@ -58,8 +58,8 @@ test('idea: two families answer apart, then argue once over every answer; a miss
     assert.match(others, /claude-fikri/);
     assert.doesNotMatch(others, /gpt-ilk/);
     assert.doesNotMatch(others, /^## (gpt|gemini|claude)|agy|codex/m, 'nobody is told who wrote what');
-    assert.match(r.lines.join(), /anlaşma yok.*Üyelik olsun mu/);
-    assert.match(readFileSync(path.join(c.repo, 'docs/proofmill/tartisma-gpt.md'), 'utf8'), /gpt-son/);
+    assert.match(r.lines.join(), /without agreement.*Üyelik olsun mu/);
+    assert.match(readFileSync(path.join(c.repo, 'docs/proofmill/argument-gpt.md'), 'utf8'), /gpt-son/);
     assert.ok(calls.every((x) => x.call.toolFree));
   });
   await withStep({ idea_gpt: idea }, async (c, calls) => {
@@ -90,13 +90,13 @@ test('research: dead links are marked, design rules are kept, the same question 
     assert.equal(calls[0].call.web, true);
     assert.equal(calls[0].call.toolFree, false);
     assert.ok(calls[0].call.maxToolCalls! > 0);
-    assert.match(r.lines.join(), /2 bulgunun linki açılmıyor/);
+    assert.match(r.lines.join(), /2 finding\(s\) have a link that does not open/);
     assert.ok(!asked.some((u) => u.includes('127.0.0.1')), 'a local address is never opened');
-    assert.match(readFileSync(path.join(c.repo, 'docs/proofmill/tasarim.md'), 'utf8'), /Tek vurgu rengi/);
+    assert.match(readFileSync(path.join(c.repo, 'docs/proofmill/design.md'), 'utf8'), /Tek vurgu rengi/);
     const again = await researchStep(c, 'tasarim', 'kelime oyunu  nasıl görünmeli?', o);
     assert.equal(calls.length, 1);
-    assert.match(again.lines.join(), /kayıtlı sonuç/);
-    const rules = path.join(c.repo, 'docs/proofmill/tasarim.md');
+    assert.match(again.lines.join(), /the saved result/);
+    const rules = path.join(c.repo, 'docs/proofmill/design.md');
     writeFileSync(rules, 'elle düzeltildi');
     await researchStep({ ...c, go: false }, 'tasarim', 'Kelime oyunu nasıl görünmeli?', o);
     assert.equal(readFileSync(rules, 'utf8'), 'elle düzeltildi', 'a dry run writes nothing, cached or not');
@@ -119,7 +119,7 @@ test('plan check: "ready" with open gaps is not ready', async () => {
   await withStep({ plan_check: { ready: true, gaps: [gap] } }, async (c) => {
     const r = await planCheckStep(c, 'plan');
     assert.equal(r.ok, false);
-    assert.match(r.lines.join('\n'), /ikinci göz yok[\s\S]*^KULLANICI · Kurallar/m);
+    assert.match(r.lines.join('\n'), /no second eye[\s\S]*^USER · Kurallar/m);
   });
   await withStep({ plan_check: { ready: true, gaps: [] } }, async (c) => assert.equal((await planCheckStep(c, 'plan')).ok, true));
 });
@@ -135,14 +135,14 @@ test('plan check: two models look apart; a gap either finds keeps it open; the p
     assert.match(r.lines[0], /^plan · Skor/);
     const again = await planCheckStep(c, 'plan', { answers: 'Skor: gerek yok' });
     assert.match(calls[2].call.prompt, /<answers>\nSkor: gerek yok/);
-    assert.match(again.lines.join('\n'), /^KULLANICI · Skor[\s\S]*anlaşamadılar/);
+    assert.match(again.lines.join('\n'), /^USER · Skor[\s\S]*do not agree/);
   });
   await withStep({ plan_check: clean, second_eye: clean }, async (c) => assert.equal((await planCheckStep(c, 'plan')).ok, true));
   // The second one is out: the first one's word stands, and the gap in the check is reported.
   await withStep({ plan_check: clean, second_eye: () => undefined }, async (c) => {
     const r = await planCheckStep(c, 'plan');
     assert.equal(r.ok, true);
-    assert.match(r.lines.join(), /yalnız birinci denetçi/);
+    assert.match(r.lines.join(), /only the first reviewer/);
   });
 });
 
@@ -187,7 +187,7 @@ test('make: files are written only when every item came back; nothing is replace
     for (const out of ['../x.png', '.git/x.png', '.GIT/x.png', 'Node_Modules/x.png', 'C:/x.png']) await assert.rejects(makeStep(c, 'gorsel', [{ out, request: 'x' }]), /not allowed/);
     await assert.rejects(makeStep(c, 'gorsel', [{ out: 'x.jpg', request: 'x' }]), /saved as \.png/);
     const none = await makeStep(c, 'gorsel', [{ out: 'x.png', request: 'x' }]);
-    assert.match(none.lines[0], /1 istendi, 0 geldi/);
+    assert.match(none.lines[0], /1 asked for, 0 came/);
     assert.equal(calls.at(-1)!.call.draw, true);
     const dry = await makeStep({ ...c, go: false }, 'gorsel', [{ out: 'x.png', request: 'x' }]);
     assert.equal(dry.planned.length, 1);

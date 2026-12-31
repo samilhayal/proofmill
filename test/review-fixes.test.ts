@@ -191,12 +191,12 @@ test('ctx#7: non-ASCII file names survive into the pack and the map', async () =
     g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
     writeFileSync(path.join(dir, 'x.ts'), 'export const x = 1;\n');
     g('add', '.'); g('commit', '-qm', 'i');
-    writeFileSync(path.join(dir, 'ölçüm.ts'), 'export function olcum() {}\n');
+    writeFileSync(path.join(dir, 'größe.ts'), 'export function olcum() {}\n');
     const { buildRepoMap } = await import('../src/context/repomap.ts');
     const p = buildPack({ cwd: dir, request: 'x' });
-    assert.deepEqual(p.changedFiles, ['ölçüm.ts']);
+    assert.deepEqual(p.changedFiles, ['größe.ts']);
     assert.match(p.text, /export function olcum/);
-    assert.match(buildRepoMap({ cwd: dir }).text, /ölçüm\.ts\n {2}1: export function olcum\(\)/);
+    assert.match(buildRepoMap({ cwd: dir }).text, /größe\.ts\n {2}1: export function olcum\(\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,15 +1,15 @@
 # {{title}}: plan
 
-## Ne ve kime
+## What and for whom
 
-## Yayınlanacak sürüm (her parça kullanıcının yapabildiği bir şey)
+## The version to publish (each part is something the user can do)
 1.
 
-## Kurallar (sınır, formül, yanlış girdi: her birinin sonucu yazılı; numara o kuralı deneyen testin adında geçer)
+## Rules (limit, formula, wrong input: what each leads to; the number appears in the name of the test that tries the rule)
 - K1:
 
-## Ekran durumları (ilk açılış, boş, beklerken, hata, internet yokken: her birinde ne görünür)
+## Screen states (first opening, empty, waiting, error, no internet: what is seen in each)
 
-## Sonraya kalan özellikler
+## Features left for later
 
-## Bitti demek
+## What finished means

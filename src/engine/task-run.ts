@@ -21,7 +21,8 @@ import { failureExcerpt } from '../tools/output.ts';
 import { linkNodeModules, withReadWorktree, type Worktree } from '../worktree/worktree.ts';
 import type { Proven, Stage } from './checkpoint.ts';
 import { NOT_HANDED_BACK } from './desk.ts';
-import { DECISIONS_FILE, PLAN_FILE, type PlanRule } from './rules.ts';
+import { paper } from '../papers.ts';
+import { PLAN_FILE, type PlanRule } from './rules.ts';
 import type { Dispatcher, Worker, WorkerCall } from './dispatch.ts';
 import type { JsonSchema } from '../agents/types.ts';
 import { highRiskFiles, riskOfChange, TaskError, type TaskOptions, type TaskReport } from './task-types.ts';
@@ -251,7 +252,7 @@ export class TaskRun {
 
   /** Every test in the tree, and the plan and decisions the work is measured by: the producer may not change them. */
   lockTests(): TestLock {
-    const papers = [PLAN_FILE, DECISIONS_FILE].filter((f) => existsSync(path.join(this.dir, f)));
+    const papers = [PLAN_FILE, paper(this.dir, 'decisions')].filter((f) => existsSync(path.join(this.dir, f)));
     return createLock(this.dir, [...new Set([...this.acceptance, ...this.trackedTests(), ...papers])]);
   }
 

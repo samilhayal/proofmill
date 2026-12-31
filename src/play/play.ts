@@ -63,9 +63,11 @@ export interface PlayConfig {
   allowWritesTo?: string[];
 }
 
-export const SIZES = { telefon: { width: 390, height: 844 }, masaustu: { width: 1280, height: 800 }, 'kucuk-telefon': { width: 360, height: 640 }, tablet: { width: 820, height: 1180 } } as const;
+export const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 }, 'small-phone': { width: 360, height: 640 }, tablet: { width: 820, height: 1180 } } as const;
+/** Dates and numbers look in the robot's browser as they do on this computer. */
+const LOCALE = Intl.DateTimeFormat().resolvedOptions().locale;
 /** The two every run plays; the others only when the whole product is checked. */
-const USUAL = ['telefon', 'masaustu'] as const;
+const USUAL = ['phone', 'desktop'] as const;
 /** More words than this at once is worth a note in any app. */
 export const MANY_WORDS = 60;
 /** Time until something is painted, on this machine, without a network in between. */
@@ -392,7 +394,7 @@ function random(seed: number): () => number {
 }
 
 const CONTROLS = 'button:not([disabled]), a[href], input:not([disabled]):not([type=file]), select:not([disabled]), textarea:not([disabled]), [role=button]:not([aria-disabled=true])';
-const WORDS = ['', 'a', 'Şule Ğüç', '0', '-1', '99999999999', '<b>x</b>', 'çok uzun bir metin '.repeat(12)];
+const WORDS = ['', 'a', 'Şule Ğüç', '0', '-1', '99999999999', '<b>x</b>', 'a very long text '.repeat(12)];
 
 /** Taps and types at random. `last` lets a problem be told with the taps that led to it. */
 async function bot(page: Page, seed: number, taps: number, at: string, w: Watch, trail: string[]): Promise<number> {
@@ -448,7 +450,7 @@ export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean
       const where = { step: 'opening' };
       const net = { now: 'ok' as Net, at: 0 };
       const at = `${size} · ${name}`;
-      const context = await b.newContext({ viewport: SIZES[size], hasTouch: size !== 'masaustu', isMobile: size !== 'masaustu', locale: 'tr-TR', serviceWorkers: 'block' });
+      const context = await b.newContext({ viewport: SIZES[size], hasTouch: size !== 'desktop', isMobile: size !== 'desktop', locale: LOCALE, serviceWorkers: 'block' });
       try {
         await w.guard(context, () => at, c.allowWritesTo ?? [], net);
         const page = await context.newPage();
@@ -480,17 +482,17 @@ export async function play(repo: string, o: { config?: PlayConfig; bot?: boolean
             try {
               await runStep(page, s, { at, w, net, shot });
             } catch (e) {
-              await shot('HATA').catch(() => {});
+              await shot('ERROR').catch(() => {});
               throw e;
             }
           }
           await lookAt(page, at, w);
-          await shot('son');
+          await shot('end');
         }));
       }
       const n = o.bot === false ? 0 : c.bot?.taps ?? 60;
       for (let seed = 1; n > 0 && seed <= (c.bot?.seeds ?? 2); seed++) {
-        jobs.push(() => session(size, `rastgele ${seed}`, async (page, at, where) => {
+        jobs.push(() => session(size, `random ${seed}`, async (page, at, where) => {
           where.step = 'random taps';
           const trail: string[] = [];
           const made = await bot(page, seed, n, at, w, trail);

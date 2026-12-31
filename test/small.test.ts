@@ -55,8 +55,8 @@ test('a small change: screens are paired and a broken check is said, without a m
   await changed('iyi yeni\n', async (repo) => {
     const r = await smallCheck(repo, { gates: [TESTS, ROBOT] });
     assert.deepEqual([r.ok, r.files, r.changed, r.added, r.gone, r.same], [true, ['app.txt'], ['ana.png'], ['yeni.png'], [], 1], JSON.stringify(r));
-    assert.match(readFileSync(r.page!, 'utf8'), /Değişen \(1\)[\s\S]*once\/ana\.png[\s\S]*simdi\/ana\.png/);
-    assert.equal(readFileSync(path.join(path.dirname(r.page!), 'once', 'ana.png'), 'utf8').trim(), 'iyi');
+    assert.match(readFileSync(r.page!, 'utf8'), /Changed \(1\)[\s\S]*before\/ana\.png[\s\S]*now\/ana\.png/);
+    assert.equal(readFileSync(path.join(path.dirname(r.page!), 'before', 'ana.png'), 'utf8').trim(), 'iyi');
     assert.equal(readFileSync(path.join(repo, 'app.txt'), 'utf8'), 'iyi yeni\n', 'the open change is left alone');
   });
   await changed('kötü\n', async (repo) => {
@@ -66,6 +66,6 @@ test('a small change: screens are paired and a broken check is said, without a m
   });
   await changed('iyi\n', async (repo) => {
     await assert.rejects(smallCheck(repo, { gates: [TESTS] }), /no commit "HEAD~1"|nothing changed/);
-    assert.ok(!existsSync(path.join(repo, '.proofmill', 'karsilastirma')));
+    assert.ok(!existsSync(path.join(repo, '.proofmill', 'comparison')));
   });
 });

@@ -48,15 +48,15 @@ function lab(line: string, fn: (l: Lab) => void, files: Record<string, string> =
 
 test('deliver: the choice is one line of the agreement; missing or empty means leave it', () => {
   assert.equal(deliveryIn('# x\nno line'), undefined);
-  assert.equal(deliveryIn('Teslim:\n'), undefined);
-  assert.equal(deliveryIn('Teslim: github'), 'github');
-  assert.equal(deliveryIn('- Teslim: Birleştir\r\n'), 'birlestir');
+  assert.equal(deliveryIn('Delivery:\n'), undefined);
+  assert.equal(deliveryIn('Delivery: github'), 'github');
+  assert.equal(deliveryIn('- Delivery: Birleştir\r\n'), 'birlestir');
   assert.equal(deliveryIn('Delivery: push'), 'gonder');
-  assert.throws(() => deliveryIn('Teslim: belki'), /must be one of/);
-  assert.throws(() => deliveryIn('Teslim: dal\nTeslim: gonder'), /must be one of/);
+  assert.throws(() => deliveryIn('Delivery: belki'), /must be one of/);
+  assert.throws(() => deliveryIn('Delivery: branch\nDelivery: push'), /must be one of/);
 });
 
-test('deliver: joins to the main branch with its files, and pushes nothing', () => lab('Teslim: birlestir', (l) => {
+test('deliver: joins to the main branch with its files, and pushes nothing', () => lab('Delivery: merge', (l) => {
   const at = l.work({ 'new.txt': 'x' });
   const r = l.go();
   assert.deepEqual([r.ok, r.at, r.commit], [true, 'birlestir', at], JSON.stringify(r));
@@ -68,7 +68,7 @@ test('deliver: joins to the main branch with its files, and pushes nothing', () 
   assert.equal(l.g('worktree', 'list').trim().split('\n').length, 1);
 }));
 
-test('deliver: pushes, on top of what origin got meanwhile, after checking both together', () => lab('Teslim: gonder', (l) => {
+test('deliver: pushes, on top of what origin got meanwhile, after checking both together', () => lab('Delivery: push', (l) => {
   l.work({ 'new.txt': 'x' });
   l.g('checkout', '-q', '-b', 'other'); write(l.dir, 'other.txt', 'y'); l.g('add', '-A'); l.g('commit', '-q', '-m', 'other'); l.g('push', '-q', 'origin', 'other:main'); l.g('checkout', '-q', 'main');
   const r = l.go();
@@ -78,7 +78,7 @@ test('deliver: pushes, on top of what origin got meanwhile, after checking both 
   assert.match(l.origin('ls-tree', '--name-only', 'main'), /new\.txt[\s\S]*other\.txt/);
 }));
 
-test('deliver: work that did not pass, or changed after it passed, stays', () => lab('Teslim: birlestir', (l) => {
+test('deliver: work that did not pass, or changed after it passed, stays', () => lab('Delivery: merge', (l) => {
   l.work({ 'new.txt': 'x' });
   l.g('checkout', '-q', 'proofmill/task-1'); write(l.dir, 'late.txt', 'z'); l.g('add', '-A'); l.g('commit', '-q', '-m', 'late'); l.g('checkout', '-q', 'main');
   assert.match(l.go().notes[0], /not at the commit that passed/);
@@ -87,16 +87,16 @@ test('deliver: work that did not pass, or changed after it passed, stays', () =>
 }));
 
 test('deliver: high risk is joined here but never pushed without the owner', () => {
-  lab('Teslim: gonder', (l) => {
+  lab('Delivery: push', (l) => {
     l.work({ 'new.txt': 'x' }, 'high');
     assert.match(l.go().notes[0], /never pushed without the owner/);
     assert.equal(l.origin('rev-parse', 'main'), l.main);
     assert.ok(l.go({ approved: true }).ok);
   });
-  lab('Teslim: birlestir', (l) => { l.work({ 'new.txt': 'x' }, 'high'); assert.ok(l.go().ok); });
+  lab('Delivery: merge', (l) => { l.work({ 'new.txt': 'x' }, 'high'); assert.ok(l.go().ok); });
 });
 
-test('deliver: what breaks together with the main branch stays on its branch', () => lab('Teslim: gonder', (l) => {
+test('deliver: what breaks together with the main branch stays on its branch', () => lab('Delivery: push', (l) => {
   l.work({ 'b.test.mjs': T('together', "assert.equal(readFileSync('n.txt','utf8'),'1')").replace("import assert", "import {readFileSync} from 'node:fs';\nimport assert") });
   write(l.dir, 'n.txt', '2'); l.g('add', '-A'); l.g('commit', '-q', '-m', 'two'); l.g('push', '-q', 'origin', 'main');
   const at = l.g('rev-parse', 'main').trim();
@@ -105,7 +105,7 @@ test('deliver: what breaks together with the main branch stays on its branch', (
   assert.equal(l.g('rev-parse', 'main').trim(), at);
 }, { 'n.txt': '1' }));
 
-test('deliver: the owner\'s unpushed commits and open changes are not touched', () => lab('Teslim: gonder', (l) => {
+test('deliver: the owner\'s unpushed commits and open changes are not touched', () => lab('Delivery: push', (l) => {
   l.work({ 'new.txt': 'x' });
   write(l.dir, 'a.test.mjs', T('a2'));
   assert.match(l.go().notes[0], /not committed/);
@@ -115,8 +115,8 @@ test('deliver: the owner\'s unpushed commits and open changes are not touched', 
 }));
 
 test('deliver: an untested rule or a secret in the history is not pushed', () => {
-  lab('Teslim: gonder', (l) => { l.work({ 'new.txt': 'x' }); assert.match(l.go().notes[0], /without a passing test: K1/); }, { 'docs/proofmill/plan.md': '- K1: a\n' });
-  lab('Teslim: gonder', (l) => {
+  lab('Delivery: push', (l) => { l.work({ 'new.txt': 'x' }); assert.match(l.go().notes[0], /without a passing test: K1/); }, { 'docs/proofmill/plan.md': '- K1: a\n' });
+  lab('Delivery: push', (l) => {
     l.work({ 'key.txt': `AKIA${'Q7'.repeat(8)}\n` });
     l.g('checkout', '-q', 'proofmill/task-1'); l.g('rm', '-q', 'key.txt'); l.g('commit', '-q', '-m', 'gone');
     l.store.markVerified('task', 1, l.g('rev-parse', 'HEAD').trim(), l.main, 'low'); l.g('checkout', '-q', 'main');
@@ -126,11 +126,11 @@ test('deliver: an untested rule or a secret in the history is not pushed', () =>
 });
 
 test('deliver: work cannot choose its own delivery, and a live deployment is named', () => {
-  lab('Teslim: birlestir', (l) => { l.work({ [AGREEMENT_FILE]: 'Teslim: gonder\n' }); assert.match(l.go().notes[0], /changes the delivery line/); });
-  lab('Teslim: gonder', (l) => { l.work({ 'vercel.json': '{}' }); assert.match(l.go().notes[0], /may go live by itself \(vercel\.json\)/); });
+  lab('Delivery: merge', (l) => { l.work({ [AGREEMENT_FILE]: 'Delivery: push\n' }); assert.match(l.go().notes[0], /changes the delivery line/); });
+  lab('Delivery: push', (l) => { l.work({ 'vercel.json': '{}' }); assert.match(l.go().notes[0], /may go live by itself \(vercel\.json\)/); });
 });
 
-test('deliver: a refused push leaves everything as it was', () => lab('Teslim: gonder', (l) => {
+test('deliver: a refused push leaves everything as it was', () => lab('Delivery: push', (l) => {
   l.work({ 'new.txt': 'x' });
   write(l.origin('rev-parse', '--absolute-git-dir'), 'hooks/pre-receive', '#!/bin/sh\necho "error: closed" >&2\nexit 1\n');
   spawnSync('chmod', ['+x', path.join(l.origin('rev-parse', '--absolute-git-dir'), 'hooks/pre-receive')]);
@@ -140,7 +140,7 @@ test('deliver: a refused push leaves everything as it was', () => lab('Teslim: g
   assert.equal(l.g('rev-parse', 'main').trim(), l.main);
 }));
 
-test('deliver: commits under the work that origin lacks do not go out with it', () => lab('Teslim: gonder', (l) => {
+test('deliver: commits under the work that origin lacks do not go out with it', () => lab('Delivery: push', (l) => {
   l.g('checkout', '-q', '-b', 'private'); write(l.dir, 'private.txt', 'p'); l.g('add', '-A'); l.g('commit', '-q', '-m', 'private');
   l.work({ 'new.txt': 'x' });
   assert.match(l.go().notes[0], /stands on 1 commit\(s\) that are not on origin/);
@@ -150,13 +150,13 @@ test('deliver: commits under the work that origin lacks do not go out with it', 
 }));
 
 test('deliver: an ignored file of the owner is not overwritten, and tags stay here', () => {
-  lab('Teslim: birlestir', (l) => {
+  lab('Delivery: merge', (l) => {
     l.work({ 'local.txt': 'from the work' });
     write(l.dir, '.git/info/exclude', 'local.txt\n.proofmill/\n'); write(l.dir, 'local.txt', 'mine');
     assert.match(l.go().notes[0], /left alone/);
     assert.equal(readFileSync(path.join(l.dir, 'local.txt'), 'utf8'), 'mine');
   });
-  lab('Teslim: gonder', (l) => {
+  lab('Delivery: push', (l) => {
     l.work({ 'new.txt': 'x' }); l.g('tag', '-a', 'v1', '-m', 'v1'); l.g('config', 'push.followTags', 'true');
     assert.ok(l.go().ok);
     assert.equal(l.origin('tag'), '');
@@ -164,23 +164,23 @@ test('deliver: an ignored file of the owner is not overwritten, and tags stay he
 });
 
 test('deliver: a removed check, or an agreement that origin does not have, stops it', () => {
-  lab('Teslim: gonder', (l) => {
+  lab('Delivery: push', (l) => {
     l.work({ 'package.json': '{"type":"module","scripts":{"test":"node --test"}}' });
     assert.match(l.go({ gates: undefined }).notes[0], /removes a check: lint/);
   }, { 'package.json': '{"type":"module","scripts":{"test":"node --test","lint":"node -e 0"}}' });
-  lab('Teslim: gonder', (l) => {
+  lab('Delivery: push', (l) => {
     l.work({ 'new.txt': 'x' });
-    l.g('checkout', '-q', '-b', 'other'); write(l.dir, AGREEMENT_FILE, 'Teslim: dal\n'); l.g('commit', '-qam', 'no'); l.g('push', '-q', 'origin', 'other:main'); l.g('checkout', '-q', 'main');
+    l.g('checkout', '-q', '-b', 'other'); write(l.dir, AGREEMENT_FILE, 'Delivery: branch\n'); l.g('commit', '-qam', 'no'); l.g('push', '-q', 'origin', 'other:main'); l.g('checkout', '-q', 'main');
     assert.match(l.go().notes[0], /agreement on origin/);
   });
 });
 
 test('deliver: a second push address, or a secret that only a merge brought, stops it', () => {
-  lab('Teslim: gonder', (l) => {
+  lab('Delivery: push', (l) => {
     l.work({ 'new.txt': 'x' }); l.g('remote', 'set-url', '--push', 'origin', 'https://example.invalid/else.git');
     assert.match(l.go().notes[0], /pushed to another place/);
   });
-  lab('Teslim: gonder', (l) => {
+  lab('Delivery: push', (l) => {
     l.work({ 'new.txt': 'x' });
     l.g('checkout', '-q', '-b', 'side', 'main'); write(l.dir, 'side.txt', 's'); l.g('add', '-A'); l.g('commit', '-q', '-m', 'side');
     l.g('checkout', '-q', 'proofmill/task-1'); l.g('merge', '-q', '--no-commit', 'side'); write(l.dir, 'key.txt', `AKIA${'Q7'.repeat(8)}\n`); l.g('add', '-A'); l.g('commit', '-q', '-m', 'join');
@@ -190,7 +190,7 @@ test('deliver: a second push address, or a secret that only a merge brought, sto
   });
 });
 
-test('github: the work goes out on its own branch; the main branch stays, here and there', () => lab('Teslim: github', (l) => {
+test('github: the work goes out on its own branch; the main branch stays, here and there', () => lab('Delivery: github', (l) => {
   const at = l.work({ 'new.txt': 'x' }, 'high');
   const r = l.go();
   assert.deepEqual([r.ok, r.at], [true, 'github'], JSON.stringify(r));
@@ -201,17 +201,17 @@ test('github: the work goes out on its own branch; the main branch stays, here a
 test('github: without a line only a repository known to be private gets the work', () => {
   lab('', (l) => { l.work({ 'new.txt': 'x' }); const r = l.go({ known: undefined }); assert.deepEqual([r.ok, r.at], [true, 'dal']); assert.match(r.notes[0], /no private GitHub repository/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
   lab('', (l) => { l.work({ 'new.txt': 'x' }); assert.equal(l.go({ known: () => true }).at, 'github'); });
-  lab('Teslim: dal', (l) => { l.work({ 'new.txt': 'x' }); assert.equal(l.go({ known: () => true }).at, 'dal', 'a written choice counts more'); });
+  lab('Delivery: branch', (l) => { l.work({ 'new.txt': 'x' }); assert.equal(l.go({ known: () => true }).at, 'dal', 'a written choice counts more'); });
 });
 
 test('github: a secret, the owner\'s own commits and a workflow that deploys any branch keep it here', () => {
-  lab('Teslim: github', (l) => { l.work({ 'key.txt': `AKIA${'Q7'.repeat(8)}\n` }); assert.match(l.go().notes[0], /holds a secret/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
-  lab('Teslim: github', (l) => { write(l.dir, 'mine.txt', 'm'); l.g('add', '-A'); l.g('commit', '-qm', 'mine'); l.work({ 'new.txt': 'x' }); assert.match(l.go().notes[0], /1 commit\(s\) of yours/); assert.ok(l.go({ approved: true }).ok); });
-  lab('Teslim: github', (l) => { l.work({ '.github/workflows/d.yml': 'on: push\njobs:\n  deploy: {}\n' }); assert.match(l.go().notes[0], /may go live by itself/); });
+  lab('Delivery: github', (l) => { l.work({ 'key.txt': `AKIA${'Q7'.repeat(8)}\n` }); assert.match(l.go().notes[0], /holds a secret/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
+  lab('Delivery: github', (l) => { write(l.dir, 'mine.txt', 'm'); l.g('add', '-A'); l.g('commit', '-qm', 'mine'); l.work({ 'new.txt': 'x' }); assert.match(l.go().notes[0], /1 commit\(s\) of yours/); assert.ok(l.go({ approved: true }).ok); });
+  lab('Delivery: github', (l) => { l.work({ '.github/workflows/d.yml': 'on: push\njobs:\n  deploy: {}\n' }); assert.match(l.go().notes[0], /may go live by itself/); });
   assert.deepEqual(['on: [push]\njobs:', 'on:\n  push:\n    branches: [main]\njobs:', "on:\n  push:\n    branches: ['**']\njobs:", 'on:\n  push:\n    branches-ignore:\n      - x\njobs:', 'on:\n  pull_request:\njobs:', 'on:\n  push:\n    tags:\n      - v1\njobs:', 'on:\n  push:\n    branches: [proofmill/task-1]\njobs:'].map((w) => runsOnBranch(w)), [true, false, true, true, false, false, true]);
 });
 
-test('github: what may not join the main branch there is still kept there on its own branch', () => lab('Teslim: gonder', (l) => {
+test('github: what may not join the main branch there is still kept there on its own branch', () => lab('Delivery: push', (l) => {
   const at = l.work({ 'new.txt': 'x' }, 'high');
   const r = l.go();
   assert.equal(r.ok, false);
@@ -220,7 +220,7 @@ test('github: what may not join the main branch there is still kept there on its
   assert.equal(l.origin('rev-parse', 'main'), l.main);
 }));
 
-test('deliver: without a repository "gonder" joins on this computer and says so', () => lab('Teslim: gonder', (l) => {
+test('deliver: without a repository "gonder" joins on this computer and says so', () => lab('Delivery: push', (l) => {
   l.g('remote', 'remove', 'origin');
   const at = l.work({ 'new.txt': 'x' });
   const r = l.go();
@@ -228,7 +228,7 @@ test('deliver: without a repository "gonder" joins on this computer and says so'
   assert.match(r.notes.join(), /only on this computer/);
 }));
 
-test('deliver: a night of several rounds is pushed as one, from where the night began', () => lab('Teslim: gonder', (l) => {
+test('deliver: a night of several rounds is pushed as one, from where the night began', () => lab('Delivery: push', (l) => {
   l.work({ 'one.txt': '1' });
   l.g('checkout', '-q', 'proofmill/task-1');
   const first = l.g('rev-parse', 'HEAD').trim();
@@ -239,7 +239,7 @@ test('deliver: a night of several rounds is pushed as one, from where the night 
   assert.ok(l.go({ from: l.main }).ok);
 }));
 
-test('github: a repository is opened only after a yes, always private, and never with a secret', () => lab('Teslim: gonder', (l) => {
+test('github: a repository is opened only after a yes, always private, and never with a secret', () => lab('Delivery: push', (l) => {
   const url = l.g('remote', 'get-url', 'origin').trim();
   const bare = mkdtempSync(path.join(os.tmpdir(), 'proofmill-new-'));
   try {
@@ -265,11 +265,11 @@ test('github: a repository is opened only after a yes, always private, and never
 }));
 
 test('github: a repository not known to be private gets nothing, and a key in a binary file is seen', () => {
-  lab('Teslim: github', (l) => { l.work({ 'new.txt': 'x' }); assert.match(l.go({ known: () => false }).notes[0], /not say that this repository is private/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
-  lab('Teslim: github', (l) => { l.work({ 'veri.bin': `\0\x01\x02AKIA${'Q7'.repeat(8)}\0\x03` }); assert.match(l.go().notes[0], /holds a secret/); });
+  lab('Delivery: github', (l) => { l.work({ 'new.txt': 'x' }); assert.match(l.go({ known: () => false }).notes[0], /not say that this repository is private/); assert.equal(l.origin('branch', '--list', 'proofmill/*'), ''); });
+  lab('Delivery: github', (l) => { l.work({ 'veri.bin': `\0\x01\x02AKIA${'Q7'.repeat(8)}\0\x03` }); assert.match(l.go().notes[0], /holds a secret/); });
 });
 
-test('github: what was deleted there does not count as being there', () => lab('Teslim: github', (l) => {
+test('github: what was deleted there does not count as being there', () => lab('Delivery: github', (l) => {
   l.g('checkout', '-q', '-b', 'eski'); write(l.dir, 'mine.txt', 'm'); l.g('add', '-A'); l.g('commit', '-qm', 'mine'); l.g('push', '-q', 'origin', 'eski');
   l.origin('update-ref', '-d', 'refs/heads/eski');
   l.work({ 'new.txt': 'x' });

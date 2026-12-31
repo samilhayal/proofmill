@@ -3,30 +3,30 @@
     "id": "bug-remove",
     "mode": "debug",
     "risk": "medium",
-    "request": "Sepetten bir ürünün son adedi çıkarılınca yanlış satır siliniyor: ['a','b'] sepetinde removeItem(cart, 'b', 1) yapınca 'a' kayboluyor, 'b' kalıyor. Düzelt."
+    "request": "When the last unit of a product is taken out of the cart the wrong line is removed: in the cart ['a','b'], removeItem(cart, 'b', 1) makes 'a' disappear and 'b' stay. Fix it."
   },
   {
     "id": "bug-format",
     "mode": "debug",
     "risk": "medium",
-    "request": "formatCents(123405) '1.234,5 TL' döndürüyor, '1.234,05 TL' olmalı. Kuruşu tek haneli olan tutarlar yanlış görünüyor. Düzelt."
+    "request": "formatCents(123405) returns '1.234,5 TL', it should be '1.234,05 TL'. Amounts whose cents have one digit are shown wrongly. Fix it."
   },
   {
     "id": "quick-tocents",
     "mode": "quick",
     "risk": "low",
-    "request": "toCents(1.005) 100 döndürüyor, 101 olmalı; toCents(2.675) de 267 yerine 268 olmalı. Ondalık kayan nokta hatası. toCents her zaman en yakın kuruşa doğru yuvarlasın (yarım yukarı)."
+    "request": "toCents(1.005) returns 100, it should be 101; toCents(2.675) should also be 268, not 267. A floating point error. toCents should always round to the nearest cent (half up)."
   },
   {
     "id": "feat-discount",
     "mode": "feature",
     "risk": "medium",
-    "request": "src/cart.js içine totalCents(cart, code) ekle. İndirim kodları: 'YUZDE10' ara toplamın %90'ı (sonucu en yakın kuruşa yuvarla, yarım yukarı: 11110,5 → 11111), 'IND50' ara toplamdan 5000 kuruş düşer, kod verilmezse (undefined) indirim yok. Toplam asla eksiye düşmesin (en az 0). Bilinmeyen kodda açık bir hata fırlat. Küçük/büyük harf fark etmesin."
+    "request": "Add totalCents(cart, code) to src/cart.js. Discount codes: 'YUZDE10' is 90% of the subtotal (round the result to the nearest cent, half up: 11110.5 → 11111), 'IND50' takes 5000 cents off the subtotal, no code (undefined) means no discount. The total never goes below 0. Throw a clear error for an unknown code. Upper and lower case make no difference."
   },
   {
     "id": "feat-reserve",
     "mode": "feature",
     "risk": "medium",
-    "request": "src/inventory.js içine stok rezervasyonu ekle: reserve(inv, sku, qty) rezerve eder, release(inv, sku, qty) bırakır. available(inv, sku) artık rezerve edilenleri düşerek göstersin. Mevcut stoktan fazlasını rezerve etmek ve rezerve edilenden fazlasını bırakmak açık hata fırlatsın; qty pozitif tam sayı olmalı. restock rezervasyonları korusun."
+    "request": "Add stock reservations to src/inventory.js: reserve(inv, sku, qty) reserves, release(inv, sku, qty) lets go. available(inv, sku) now shows the stock minus what is reserved. Reserving more than there is and releasing more than was reserved throw a clear error; qty must be a positive whole number. restock keeps the reservations."
   }
 ]

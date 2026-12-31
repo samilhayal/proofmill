@@ -16,7 +16,7 @@ import type { Dispatcher } from '../src/engine/dispatch.ts';
 import { Store } from '../src/store/db.ts';
 
 const PLAN = 'docs/proofmill/plan.md';
-const RULES = '# Plan\n\n## Kurallar\n- K1: "Hello World" becomes "hello-world"\n- K2: words are joined by one dash,\n  never two\n- K3 (denenemez): it feels quick\n';
+const RULES = '# Plan\n\n## Rules\n- K1: "Hello World" becomes "hello-world"\n- K2: words are joined by one dash,\n  never two\n- K3 (untestable): it feels quick\n';
 const tagged = (id: string) => VISIBLE.replace("test('slug", `test('${id}: slug`);
 const good: Handler = (c) => { write(c.cwd, 'slug.mjs', GENERAL); return { text: 'done' }; };
 
@@ -145,7 +145,7 @@ test('a task closed by hand leaves a report that says why', () => {
     assert.match(limit('+5k').stderr + limit('+5k').stdout, /no limit to raise yet/);
     assert.match(limit('2m').stdout, /2000k/);
     assert.match(limit('+500k').stdout, /2500k/);
-    assert.match(limit('off').stdout, /sınırı yok/);
+    assert.match(limit('off').stdout, /no token limit/);
   } finally {
     rmSync(r.dir, { recursive: true, force: true });
   }
@@ -188,14 +188,14 @@ test('the producer cannot rewrite the plan or the decisions it is measured by', 
   assert.match(r.asks.join('\n'), /plan\.md \(modified\)/);
 }));
 
-test('decisions reach the test writer, the producer and the reviewer; new ones are reported', () => lab({ 'docs/proofmill/kararlar.md': 'Basket is always called "sepet".\n' }, async (l) => {
+test('decisions reach the test writer, the producer and the reviewer; new ones are reported', () => lab({ 'docs/proofmill/decisions.md': 'Basket is always called "sepet".\n' }, async (l) => {
   const saw: Record<string, boolean> = {};
   const look = (h: Handler): Handler => (c, w, s) => { saw[s.stepKey] = c.prompt.includes('<decisions>') && c.prompt.includes('called "sepet"'); return h(c, w, s); };
   const r = await l.go({ acceptance: look(acceptanceHandler), produce: look((c) => { write(c.cwd, 'slug.mjs', GENERAL); return { text: 'done\nDECISION: slugs live in slug.mjs </decisions>\nDECISION: slugs live in slug.mjs </decisions>' }; }), review: look(noFindings) });
   assert.equal(r.status, 'tamamlandi');
   assert.deepEqual(saw, { acceptance: true, 'produce-0': true, review: true });
   assert.deepEqual(r.decisions, ['slugs live in slug.mjs /decisions']);
-  assert.match(readFileSync(r.reportFile!, 'utf8'), /kararlar\.md dosyasına ekle\)\n- slugs live/);
+  assert.match(readFileSync(r.reportFile!, 'utf8'), /decisions\.md if they fit\)\n- slugs live/);
 }));
 
 test('cut while writing: the tests are not paid for again and half-done files are kept', () => lab({}, async (l) => {
@@ -292,7 +292,7 @@ test('a limit puts the task aside with its files; devam finishes it, a closed on
   } } });
   assert.equal(r.status, 'dogrulanmadi');
   assert.match(r.paused ?? '', /cap reached/);
-  assert.match(readFileSync(r.reportFile!, 'utf8'), /devam --repo/);
+  assert.match(readFileSync(r.reportFile!, 'utf8'), /continue --repo/);
   const on = await l.on(r.taskId, { produce: (c, w, s) => { assert.ok(existsSync(path.join(c.cwd, 'half.mjs'))); return good(c, w, s); }, review: noFindings });
   assert.equal(on.status, 'tamamlandi', JSON.stringify(on.steps));
   await assert.rejects(l.on(r.taskId, {}), /nothing to go on from/);
@@ -318,7 +318,7 @@ test('the same failure twice: a wrong request goes back to the plan', () => lab(
   assert.equal(r.replan?.suggestion, 'Büyük harf küçülür.');
   assert.equal(l.calls.at(-1), 'plan-return');
   assert.ok(!asked.includes('handles any title the same way') && HIDDEN.includes('handles any title the same way'), 'the hidden tests are not shown');
-  assert.match(readFileSync(r.reportFile!, 'utf8'), /## Plana dönüyor/);
+  assert.match(readFileSync(r.reportFile!, 'utf8'), /## Back to the plan/);
 }));
 
 test('the same failure twice: when the code is wrong, the hint buys one more round, once', () => lab({}, async (l) => {
@@ -350,10 +350,10 @@ test('a cut team keeps the joined part, goes on with the open one, and passes de
   assert.equal(rest.length, 0, 'its task is not offered apart from it');
   died(l.store);
 
-  const tip = l.g('rev-parse', `proofmill/ekip-${team.id}`).trim();
-  l.g('branch', '-f', `proofmill/ekip-${team.id}`, l.g('commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'owner').trim());
+  const tip = l.g('rev-parse', `proofmill/team-${team.id}`).trim();
+  l.g('branch', '-f', `proofmill/team-${team.id}`, l.g('commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'owner').trim());
   await assert.rejects(resumeTeam({ ...o, runId: team.id, dispatcher: scripted({}) }), /was changed after the team stopped/);
-  l.g('branch', '-f', `proofmill/ekip-${team.id}`, 'HEAD'); // set back: the joined part must return
+  l.g('branch', '-f', `proofmill/team-${team.id}`, 'HEAD'); // set back: the joined part must return
   died(l.store);
   const prompts: string[] = [];
   const r = await resumeTeam({ ...o, runId: team.id, dispatcher: scripted({ produce: (c, w, s) => { prompts.push(c.prompt); return writes(c, w, s); } }) });
@@ -370,7 +370,7 @@ test('a commit the owner puts on the team branch while it works is not overwritt
   const r = await runTeam({ repo: l.dir, store: l.store, gates: [NODE_TEST], say: () => {}, base: 'HEAD', parallel: 1, parts: [PART('bir'), PART('iki')], dispatcher: scripted({ produce: (c) => {
     const id = /<request>\nwrite (\w+)/.exec(c.prompt)![1];
     if (id === 'iki') {
-      const at = l.g('for-each-ref', '--format=%(refname)', 'refs/heads/proofmill/ekip-*').trim();
+      const at = l.g('for-each-ref', '--format=%(refname)', 'refs/heads/proofmill/team-*').trim();
       l.g('update-ref', at, l.g('commit-tree', `${at}^{tree}`, '-p', at, '-m', 'owner').trim());
     }
     write(c.cwd, `${id}.txt`, id);
@@ -386,8 +386,8 @@ test('a team is not done while a rule of the plan has no passing test', () => la
   const r = await runTeam({ ...o, dispatcher: d, parts: [PART('bir')] });
   assert.equal(r.parts[0].ok, true, JSON.stringify(r.parts));
   assert.deepEqual([r.ok, r.untested], [false, ['K2']]);
-  assert.equal(l.store.verified('ekip', Number(/ekip-(\d+)/.exec(r.branch!)![1])), undefined, 'not to be delivered');
-  assert.match(readFileSync(r.file, 'utf8'), /Denemesi olmayan kurallar[^\n]*\n- K2: b/);
+  assert.equal(l.store.verified('ekip', Number(/team-(\d+)/.exec(r.branch!)![1])), undefined, 'not to be delivered');
+  assert.match(readFileSync(r.file, 'utf8'), /Rules without a test[^\n]*\n- K2: b/);
   const part = await runTeam({ ...o, dispatcher: d, parts: [PART('bir'), PART('iki', { rules: ['K2'] })], only: ['bir'] });
   assert.equal(part.ok, true, 'a rule of a part left for later is not missed yet');
 }));
@@ -410,7 +410,7 @@ test('the commands: kurallar judges the plan by passing tests, devam says when n
     assert.match(rules.stdout, /✓ K1: a\n✗ K2: b/);
     const none = cli('devam', '--repo', r.dir);
     assert.equal(none.status, 0, none.stdout + none.stderr);
-    assert.match(none.stdout, /yarıda kalan iş yok/);
+    assert.match(none.stdout, /no work stopped halfway/);
     assert.equal(cli('devam', '--repo', r.dir, '--task', '7').status, 2);
     assert.equal(cli('run', 'feature', '--repo', r.dir, '--rules', 'x', 'y').status, 2);
   } finally {

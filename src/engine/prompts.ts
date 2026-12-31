@@ -212,7 +212,7 @@ Choose request or test only when no correct code could pass, or when two reading
 - where: the sentence, test or file it is about. problem: what is wrong there, in one or two sentences.
 - suggestion: for code, what to change; otherwise the exact sentence the plan should say instead.
 - who_decides: "owner" only for taste, money, accounts, legal or scope; everything else is "planner".
-- For request and test, write problem and suggestion in Turkish. Your whole reply is the JSON object.`;
+- For request and test, write problem and suggestion in English. Your whole reply is the JSON object.`;
 
 export const DIAGNOSE_SCHEMA: JsonSchema = {
   type: 'object',

@@ -240,7 +240,7 @@ export async function testsFirst(t: TaskRun): Promise<StageResult> {
     const bare = rulesWithoutTest(t.rules, [...t.trackedTests(), ...t.acceptance].flatMap((f) => titlesIn(t.readTest(f))).concat(flowNames(dir)));
     if (bare.length) {
       t.log('rules', false, `no test carries ${bare.map((r) => r.id).join(', ')}`);
-      t.ask(...bare.map((r) => `no test could be written for rule ${r.id} (${r.text}); make it testable in the plan, or mark it "${r.id} (denenemez): ..."`));
+      t.ask(...bare.map((r) => `no test could be written for rule ${r.id} (${r.text}); make it testable in the plan, or mark it "${r.id} (untestable): ..."`));
       return 'beklemede';
     }
     if (t.rules.length) t.log('rules', true, `every rule of this task has a test: ${t.rules.map((r) => `${r.id}${r.untestable ? ' (cannot be tested)' : ''}`).join(', ')}`);

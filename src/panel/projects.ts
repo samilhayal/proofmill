@@ -11,7 +11,7 @@ const file = () => path.join(path.dirname(settingsPath()), 'projeler.json');
 const key = (repo: string) => (process.platform === 'win32' ? path.resolve(repo).toLowerCase() : path.resolve(repo));
 export const idOf = (repo: string): string => createHash('sha256').update(key(repo)).digest('hex').slice(0, 12);
 
-const RECORDS = ['state.db', 'ihtiyac.json', 'ihtiyac-taslak.json', path.join('gece', 'canli.json')];
+const RECORDS = ['state.db', 'ihtiyac.json', 'ihtiyac-taslak.json', path.join('night', 'live.json'), path.join('gece', 'canli.json')];
 /** When the factory last wrote something here; undefined where it never worked. */
 export function lastAt(repo: string): number | undefined {
   const at = RECORDS.flatMap((f) => { try { return [statSync(path.join(repo, '.proofmill', f)).mtimeMs]; } catch { return []; } });

@@ -120,31 +120,31 @@ test('design research: two look at the same screens apart, argue once, and the o
     assert.equal(asked[0].call.prompt, asked[1].call.prompt, 'the first round is blind');
     assert.equal(asked[0].call.images?.length, 1);
     assert.match(asked[0].call.prompt, /LİSTE/);
-    const rules = path.join(repo, 'docs/proofmill/tasarim.md');
+    const rules = path.join(repo, 'docs/proofmill/design.md');
     assert.match(readFileSync(rules, 'utf8'), /anlaşılan kural/);
-    assert.match(readFileSync(path.join(repo, 'docs/proofmill/tasarim-yonleri.md'), 'utf8'), /Sakin/);
-    const mine = '# Kurallar\n\nSeçilen yön: Sakin\n';
+    assert.match(readFileSync(path.join(repo, 'docs/proofmill/design-directions.md'), 'utf8'), /Sakin/);
+    const mine = '# Kurallar\n\nChosen direction: Sakin\n';
     writeFileSync(rules, mine);
     await go('b');
     assert.equal(readFileSync(rules, 'utf8'), mine);
-    assert.ok(!CHOSEN.test('Seçilen yön:\n'));
+    assert.ok(!CHOSEN.test('Chosen direction:\n'));
   } finally { store.close(); gone(repo); }
 });
 
 // ── Finished product ──
 const good: PlayResult = { ok: true, problems: [], notes: [], shots: ['a.png'], taps: 0 };
 const say = (...steps: unknown[]) => [...steps, { expect: 'Merhaba' }];
-const PLAY = { static: '.', words: { max: 45 }, flows: [{ name: 'durum-ilk-acilis', steps: say() }, { name: 'durum-bos', steps: say() }, { name: 'durum-yukleniyor', steps: say({ net: 'slow' }) }, { name: 'durum-hata', steps: say({ net: 'fail' }) }, { name: 'durum-cevrimdisi', steps: say({ net: 'offline' }) }] };
+const PLAY = { static: '.', words: { max: 45 }, flows: [{ name: 'state-first-opening', steps: say() }, { name: 'state-empty', steps: say() }, { name: 'state-loading', steps: say({ net: 'slow' }) }, { name: 'state-error', steps: say({ net: 'fail' }) }, { name: 'state-offline', steps: say({ net: 'offline' }) }] };
 const SITE = {
   '.gitignore': '.proofmill/\n',
   'package.json': JSON.stringify({ name: 'x', type: 'module', scripts: { test: 'node --test' } }),
   'proofmill.gates.json': JSON.stringify({ gates: [{ name: 'test', kind: 'test', cmd: process.execPath, args: ['--test'] }] }),
   'test/a.test.js': "import { test } from 'node:test';\ntest('K1 toplar', () => {});\n",
-  'index.html': '<!doctype html><html lang="tr"><meta name="viewport" content="width=device-width"><meta property="og:image" content="a.png"><link rel="icon" href="a.svg"><body>Merhaba',
+  'index.html': '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><meta property="og:image" content="a.png"><link rel="icon" href="a.svg"><body>Merhaba',
   'gizlilik.html': '<p>x</p>',
   'proofmill.play.json': JSON.stringify(PLAY),
   'docs/proofmill/plan.md': '- K1: toplar\n',
-  'docs/proofmill/tasarim.md': 'Seçilen yön: Sakin\n',
+  'docs/proofmill/design.md': 'Chosen direction: Sakin\n',
 };
 function site(extra: Record<string, string> = {}): string {
   const dir = tmp('tam');
@@ -159,7 +159,7 @@ test('finished product: everything measured is there, and the look belongs to th
   const dir = site();
   try {
     const before = await readyCheck(dir, { play: async () => good });
-    assert.deepEqual(before.lines.filter((l) => l.state === 'eksik').map((l) => l.id), ['bakis']);
+    assert.deepEqual(before.lines.filter((l) => l.state === 'eksik').map((l) => l.id), ['looked']);
     noteLook(dir, true);
     assert.ok(!(await readyCheck(dir, { play: async () => good })).ok, 'a look at pictures of another build is no look');
     put(dir, { '.proofmill/play/surum.txt': productOf(dir)! });
@@ -176,15 +176,15 @@ test('finished product: everything measured is there, and the look belongs to th
 });
 
 test('finished product: a state that is only named, half work and an excuse for tests do not pass', async () => {
-  const flows = PLAY.flows.map((f) => (f.name === 'durum-hata' ? { ...f, steps: say() } : f)).filter((f) => f.name !== 'durum-bos');
-  const dir = site({ 'proofmill.play.json': JSON.stringify({ ...PLAY, flows }), 'app.js': '// TODO: sonra\n', 'docs/proofmill/tam-urun.md': '- durum-bos: gerekmez, çünkü liste hep dolu başlar\n- denemeler: gerekmez, çünkü acele var\n' });
+  const flows = PLAY.flows.map((f) => (f.name === 'state-error' ? { ...f, steps: say() } : f)).filter((f) => f.name !== 'state-empty');
+  const dir = site({ 'proofmill.play.json': JSON.stringify({ ...PLAY, flows }), 'app.js': '// TODO: sonra\n', 'docs/proofmill/full-product.md': '- state-empty: not needed, because the list is never empty\n- durum-hata: gerekmez, çünkü uygulama ağ kullanmaz\n- tests: not needed, because we hurry\n' });
   try {
-    assert.deepEqual([...waivers(dir).keys()], ['durum-bos']);
+    assert.deepEqual([...waivers(dir).keys()], ['state-empty', 'state-error']);
     const r = await readyCheck(dir, { play: async () => good });
     const state = Object.fromEntries(r.lines.map((l) => [l.id, l.state]));
-    assert.equal(state['durum-hata'], 'eksik');
-    assert.equal(state['durum-bos'], 'muaf');
-    assert.equal(state.artik, 'eksik');
+    assert.equal(state['state-error'], 'muaf', 'the first names of a line still count');
+    assert.equal(state['state-empty'], 'muaf');
+    assert.equal(state['half-done'], 'eksik');
     assert.equal(r.ok, false);
   } finally { gone(dir); }
 });
@@ -197,8 +197,8 @@ test('finished product: what a review left open holds it back until a passing te
     store.db.prepare("UPDATE tasks SET status = 'tamamlandi' WHERE id = ?").run(taskId);
     const add = (claim: string) => addFinding(store, { taskId, severity: 'medium', file: 'index.html', claim, reviewer: 'r', family: 'claude' });
     add('taşıyor');
-    const line = async () => { const r = await readyCheck(dir, { play: async () => good, store }); return { r, kalan: r.lines.find((l) => l.id === 'kalan')! }; };
-    assert.match((await line()).kalan.note, /bakılmadı/);
+    const line = async () => { const r = await readyCheck(dir, { play: async () => good, store }); return { r, kalan: r.lines.find((l) => l.id === 'leftovers')! }; };
+    assert.match((await line()).kalan.note, /not looked at/);
     const [f] = leftovers(store);
     sortFinding(store, f.id, { move: 'fix', why: 'w', by: 'x' });
     const open = await line();
@@ -212,7 +212,7 @@ test('finished product: what a review left open holds it back until a passing te
     sortFinding(store, add('renk'), { move: 'owner', why: 'mavi mi yeşil mi?', by: 'x' });
     const asked = await line();
     assert.equal(asked.kalan.state, 'tamam', 'a small question does not hold up the work');
-    assert.match(asked.r.lines.find((l) => l.state === 'senin' && l.id === 'kalan-karar')!.note, /mavi mi/);
+    assert.match(asked.r.lines.find((l) => l.state === 'senin' && l.id === 'leftovers-decision')!.note, /mavi mi/);
   } finally { store.close(); gone(dir); }
 });
 
@@ -222,19 +222,19 @@ const score = (area: AreaScore['area'], n: number, applies = true) => ({ area, a
 const all = (n: number, over: Partial<Record<AreaScore['area'], number>> = {}) => AREAS7.map((a) => score(a, over[a] ?? n));
 
 test('scores: the lower one counts, what is measured as missing caps it, and good areas are not scored again', () => {
-  const c = cardOf([{ who: 'a', scores: all(9) }, { who: 'b', scores: all(8, { kanca: 6 }) }], [...AREAS7], [{ id: 'gizlilik', label: 'Gizlilik sayfası', state: 'eksik', note: 'yok' }]);
+  const c = cardOf([{ who: 'a', scores: all(9) }, { who: 'b', scores: all(8, { kanca: 6 }) }], [...AREAS7], [{ id: 'privacy', label: 'Privacy page', state: 'eksik', note: 'yok' }]);
   const at = (card: ScoreCard, a: string) => card.lines.find((l) => l.area === a)!;
   assert.equal(at(c, 'kanca').score, 6);
   assert.equal(at(c, 'guvenlik').score, 7);
   assert.equal(at(c, 'kod').score, 8);
   assert.equal(c.ok, false);
-  assert.ok(liftsOf(c).worker.some((l) => /İlk an 6\/10/.test(l)));
+  assert.ok(liftsOf(c).worker.some((l) => /First moment 6\/10/.test(l)));
   const next = joinCards(c, cardOf([{ who: 'a', scores: [score('kanca', 8), score('guvenlik', 9)] }], ['kanca', 'guvenlik']));
   assert.equal(next.ok, true);
   assert.equal(next.lines.length, 7);
   assert.equal(cardOf([{ who: 'a', scores: [score('kod', 9)] }], ['kod', 'tasarim']).ok, false, 'an area nobody scored is not a pass');
   assert.equal(cardOf([{ who: 'a', scores: [score('kod', 9)] }], ['kod'], [], 2).ok, false, 'one judge of two is not a pass');
-  const kept = joinCards({ ...next, ok: true }, { ...next, lines: [], left: [], ok: true }, [{ id: 'denemeler', label: 'Denemeler', state: 'eksik', note: 'kırmızı' }]);
+  const kept = joinCards({ ...next, ok: true }, { ...next, lines: [], left: [], ok: true }, [{ id: 'tests', label: 'Tests', state: 'eksik', note: 'kırmızı' }]);
   assert.equal(at(kept, 'kod').score, 7, 'a kept score bows to what is red today');
 });
 
@@ -278,7 +278,7 @@ test('adopt: says what is missing, writes only the papers that are not there, an
   try {
     rmSync(path.join(dir, 'docs'), { recursive: true });
     git(dir, 'commit', '-qam', 'eski uygulama');
-    put(dir, { 'docs/proofmill/anlasma.md': 'BENİM\n' });
+    put(dir, { 'docs/proofmill/agreement.md': 'BENİM\n' });
     git(dir, 'add', '-A');
     git(dir, 'commit', '-qm', 'anlasma');
     const look = adopt(dir, { runTests: false });
@@ -286,9 +286,9 @@ test('adopt: says what is missing, writes only the papers that are not there, an
     assert.equal(look.written.length, 0);
     assert.match(look.lines.join('\n'), /src\/auth/);
     const a = adopt(dir, { save: true, runTests: false });
-    assert.deepEqual(a.written, ['docs/proofmill/tasarim.md']);
-    assert.equal(readFileSync(path.join(dir, 'docs/proofmill/anlasma.md'), 'utf8'), 'BENİM\n');
-    assert.ok(CHOSEN.test(readFileSync(path.join(dir, 'docs/proofmill/tasarim.md'), 'utf8')));
+    assert.deepEqual(a.written, ['docs/proofmill/design.md']);
+    assert.equal(readFileSync(path.join(dir, 'docs/proofmill/agreement.md'), 'utf8'), 'BENİM\n');
+    assert.ok(CHOSEN.test(readFileSync(path.join(dir, 'docs/proofmill/design.md'), 'utf8')));
   } finally { gone(dir); }
 });
 
@@ -314,7 +314,7 @@ test('night: when all goes well no model is woken, and the work is handed over o
   assert.equal(r.ok, true);
   assert.equal(asked.length, 0);
   assert.equal(handed, 1);
-  assert.match(text, /BİTTİ/);
+  assert.match(text, /FINISHED/);
 });
 
 test('night: work that is ready only after the hours are over waits for the owner', async () => {
@@ -322,7 +322,7 @@ test('night: work that is ready only after the hours are over waits for the owne
   let handed = 0;
   const { r, text } = await night({ hours: 1, now: () => clock, start: async () => team([done('a'), done('b')]), whole: async () => { clock += 2 * 3600_000; return whole(); }, handOver: () => { handed++; return { at: 'birlestir', ok: true, notes: [] }; } });
   assert.deepEqual([r.ok, handed], [false, 0]);
-  assert.match(text, /TESLİM EDİLMEDİ/);
+  assert.match(text, /NOT DELIVERED/);
 });
 
 test('night: when the owner\'s token limit is reached nobody sleeps on or is woken; the owner is told how to go on', async () => {
@@ -330,7 +330,7 @@ test('night: when the owner\'s token limit is reached nobody sleeps on or is wok
   const full = { ...part('b'), ok: false, state: 'durdu', note: 'project token limit: 9 of 9 used' };
   const { r, asked, text } = await night({ sleep: async () => { slept++; }, start: async () => ({ ...team([done('a')]), ok: false, paused: true, parts: [done('a'), full], stuck: [{ part: full, held: [] }] }) as never });
   assert.deepEqual([r.ok, slept, asked.length], [false, 0, 0]);
-  assert.match(text, /token sınırı doldu[\s\S]*\+500k/);
+  assert.match(text, /token limit is reached[\s\S]*\+500k/);
 });
 
 test('night: a full account is slept through until it opens, without a model', async () => {
@@ -364,36 +364,36 @@ test('night: a working app under 8 is made better; a score that will not move is
   let n = 0;
   const better = await night({ start, whole: async () => { const card = cardWith(n++ ? 8 : 6); return whole({ card, lifts: liftsOf(card).worker }); } }, lift);
   assert.equal(better.r.ok, true);
-  assert.deepEqual(started, ['a,b', 'iyi1-ilk-an']);
+  assert.deepEqual(started, ['a,b', 'better1-ilk-an']);
   let handed = 0;
   const same = await night({ start, handOver: () => { handed++; return { at: 'birlestir', ok: true, notes: [] }; }, whole: async () => { const card = cardWith(6); return whole({ card, lifts: liftsOf(card).worker }); } }, lift);
   assert.equal(same.r.ok, false);
   assert.equal(handed, 0);
   assert.equal(same.asked.length, 2);
-  assert.match(same.text, /böyle teslim edilsin mi/);
-  assert.match(same.text, /İlk an: 6\/10/);
+  assert.match(same.text, /deliver it like this/);
+  assert.match(same.text, /First moment: 6\/10/);
 });
 
 test('night: ready parts for open findings run without waking a model; what stays open is asked', async () => {
-  const left = 'Denetimden kalan bulgular: 1 bulgu düzeltilmedi: B1-abcd';
-  const leftover: Part[] = [{ id: 'kalan-1', request: 'düzelt', mode: 'feature', risk: 'medium', rules: ['B1-abcd'] }];
+  const left = 'Findings left by the reviews: 1 finding(s) not fixed: B1-abcd';
+  const leftover: Part[] = [{ id: 'leftover-1', request: 'düzelt', mode: 'feature', risk: 'medium', rules: ['B1-abcd'] }];
   const started: string[] = [];
   const start: NightOptions['start'] = async (x) => { started.push(x.parts.map((p) => p.id).join()); return team(x.parts.map((p) => done(p.id))); };
   let n = 0;
   const fixed = await night({ start, whole: async () => (n++ ? whole() : whole({ ok: false, missing: [left], leftover })) });
   assert.deepEqual([fixed.r.ok, fixed.asked.length], [true, 0]);
-  assert.deepEqual(started, ['a,b', 'duzelt1-kalan-1']);
+  assert.deepEqual(started, ['a,b', 'fix1-leftover-1']);
   const stays = await night({ start, whole: async () => whole({ ok: false, missing: [left], leftover }) });
   assert.equal(stays.r.ok, false);
-  assert.match(stays.text, /son bulguları açık/);
+  assert.match(stays.text, /last review findings are open/);
 });
 
 test('night: a sick computer is waited for, and the owner reads what it was', async () => {
   let clock = Date.parse('2026-12-31T01:00:00Z');
-  const sick = { ...stuck('b'), state: 'bilgisayar', note: 'bilgisayar sorunu: test: disk dolu' } as PartResult;
+  const sick = { ...stuck('b'), state: 'bilgisayar', note: 'computer problem: test: disk full' } as PartResult;
   const { r, asked, text } = await night({ start: async () => team([done('a'), sick], { paused: true, stuck: [] }), now: () => clock, sleep: async (ms) => { clock += ms; } });
   assert.deepEqual([r.ok, asked.length], [true, 0]);
-  assert.match(text, /disk dolu/);
+  assert.match(text, /disk full/);
 });
 
 // ── The page ──
@@ -455,13 +455,13 @@ test('panel: shows who works on what, forgets calls of a dead process, and answe
     const run = store.createRun({ mode: 'feature', title: 't', budgetCalls: 9 });
     store.reserveCall({ runId: run, stepKey: 'puan-1', kind: 'verify', agentId: 'claude', family: 'claude', model: 'sonnet' });
     const s = panelState(repo);
-    assert.deepEqual(s.now.map((x) => [x.who, x.what]), [['sonnet', 'puanlıyor']]);
+    assert.deepEqual(s.now.map((x) => [x.who, x.what]), [['sonnet', 'scoring']]);
     assert.equal(panelState(repo, Date.now() + 3 * 3600_000).now.length, 0);
     const p = await openPanel(repo, { port: 0 });
     const ask = (host: string, url: string) => new Promise<{ status: number; body: string }>((ok, no) => { httpGet(`${p.url}${url}`, { headers: { host } }, (r) => { let body = ''; r.on('data', (d) => { body += d; }); r.on('end', () => ok({ status: r.statusCode!, body })); }).on('error', no); });
     try {
       const host = new URL(p.url).host;
-      assert.match((await ask(host, 'durum')).body, /puanlıyor/);
+      assert.match((await ask(host, 'durum')).body, /scoring/);
       assert.equal((await ask('evil.example', 'durum')).status, 403);
       assert.equal((await ask(host, '../../state.db')).status, 404);
     } finally { p.close(); }

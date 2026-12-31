@@ -38,13 +38,13 @@ export function readCeiling(text: string): { model: string; effort?: string } {
 export function refusal(l: ModelLimits, r: Pick<Rung, 'model' | 'effort' | 'allowed'>): string | undefined {
   if (r.allowed) return undefined;
   const word = (l.ban ?? []).find((w) => r.model.toLowerCase().includes(w.toLowerCase()));
-  if (word) return `"${word}" yasak`;
+  if (word) return `"${word}" is banned`;
   if (!l.ceiling) return undefined;
   const top = readCeiling(l.ceiling);
-  if (levelOf(r.model) > levelOf(top.model)) return `üst sınırın (${l.ceiling}) üstünde`;
+  if (levelOf(r.model) > levelOf(top.model)) return `above the ceiling (${l.ceiling})`;
   // No effort named: the CLI would choose one itself, and nobody knows which.
   const effort = effortOf(r);
-  return top.effort && (effort < 0 || effort > EFFORTS.indexOf(top.effort)) ? `üst sınırdan (${l.ceiling}) daha yüksek ya da belirsiz efor` : undefined;
+  return top.effort && (effort < 0 || effort > EFFORTS.indexOf(top.effort)) ? `effort above the ceiling (${l.ceiling}) or unknown` : undefined;
 }
 
 const plain = (model: string) => model.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '').replace(/-\d{8}$/, '');

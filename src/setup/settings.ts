@@ -51,7 +51,7 @@ export interface Settings {
   chat: Family;
   /** Who writes one part of the code: the chat itself, or a worker the factory starts. */
   writer: 'sohbet' | 'isci';
-  /** Workers at the same time in `proofmill ekip`. */
+  /** Workers at the same time in `proofmill team`. */
   parallel: number;
   accounts: Account[];
   usage: Partial<Record<Family, Usage>>;
@@ -83,16 +83,16 @@ export const hasSettings = (): boolean => existsSync(settingsPath());
 
 /** Throws when there is no usable file: nothing runs on guessed settings. */
 export function readSettings(file = settingsPath()): Settings {
-  if (!existsSync(file)) throw new SettingsError(`kurulum yapılmamış; önce çalıştır: ${SETUP}`);
+  if (!existsSync(file)) throw new SettingsError(`not set up yet; run first: ${SETUP}`);
   let s: Settings;
   try {
     s = JSON.parse(readFileSync(file, 'utf8')) as Settings;
   } catch (e) {
-    throw new SettingsError(`ayar dosyası okunamıyor (${file}): ${(e as Error).message}`);
+    throw new SettingsError(`the settings file cannot be read (${file}): ${(e as Error).message}`);
   }
-  if (s?.version !== 1 || !Array.isArray(s.accounts) || !s.policy?.roles || !s.caps) throw new SettingsError(`ayar dosyası eksik (${file}); yeniden kur: ${SETUP}`);
+  if (s?.version !== 1 || !Array.isArray(s.accounts) || !s.policy?.roles || !s.caps) throw new SettingsError(`the settings file is incomplete (${file}); set up again: ${SETUP}`);
   if (!Array.isArray(s.blockedProjects) || s.blockedProjects.some((p) => typeof p !== 'string' || !p.trim())) {
-    throw new SettingsError(`${file}: blockedProjects bir ad listesi olmalı`);
+    throw new SettingsError(`${file}: blockedProjects must be a list of names`);
   }
   return s;
 }
@@ -150,9 +150,9 @@ export function settingsFor(repo?: string): Settings {
   try {
     p = JSON.parse(readFileSync(file, 'utf8')) as ProjectModels;
   } catch (e) {
-    throw new SettingsError(`bu projenin model seçimi okunamıyor (${file}): ${(e as Error).message}`);
+    throw new SettingsError(`the model choice of this project cannot be read (${file}): ${(e as Error).message}`);
   }
-  if (p?.version !== 1 || !p.policy?.roles || !p.policy.pools || !p.answers) throw new SettingsError(`bu projenin model seçimi eksik (${file}); yeniden seç: modeller --repo <dir> --save`);
+  if (p?.version !== 1 || !p.policy?.roles || !p.policy.pools || !p.answers) throw new SettingsError(`the model choice of this project is incomplete (${file}); choose again: models --repo <dir> --save`);
   const known = new Set(s.accounts.map((a) => a.id));
   const pools = Object.fromEntries(Object.entries(p.policy.pools).map(([k, v]) => [k, { ...v, accounts: v.accounts.filter((a) => known.has(a)) }]));
   const there = (agent: string) => (agent.startsWith('pool:') ? !!pools[agent.slice(5)]?.accounts.length : known.has(agent));

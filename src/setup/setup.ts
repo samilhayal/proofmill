@@ -12,6 +12,7 @@ import { detect, unsupported, type Found } from './detect.ts';
 import { looser, refusal } from '../router/limits.ts';
 import { change, FAMILY_NAME, HELP, jobTable, propose, shares } from './propose.ts';
 import { hasSettings, projectFile, readSettings, settingsFor, settingsPath, SETUP, writeProjectModels, SettingsError, writeSettings, type Answers, type Settings } from './settings.ts';
+import { shown } from '../words.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOGIN: Record<Found['cli'], string> = { claude: 'claude auth login', codex: 'codex login', agy: 'agy login' };
@@ -27,29 +28,29 @@ export interface Talk {
 // ── What a person reads ──
 
 function commandState(f: Found): string {
-  if (f.works!.ok) return 'komut çalıştırıp dosya yazabiliyor';
+  if (f.works!.ok) return 'can run commands and write files';
   const n = f.works!.needsAdmin;
-  if (n?.holder) return `yalnız metin işleri (test yazma, denetim); komut izni ${n.holder} hesabında ve Windows'ta aynı anda tek Codex hesabı alabiliyor`;
-  if (n) return 'yalnız metin işleri; komut çalıştırması için Windows bir kez yönetici izni ister: node src/cli.ts doctor --izin';
-  return `yalnız metin işleri; komut denemesi başarısız (${f.works!.reason.slice(0, 120)})`;
+  if (n?.holder) return `text work only (writing tests, review); ${n.holder} holds the permission for commands, and on Windows only one Codex account can have it at a time`;
+  if (n) return 'text work only; to run commands, Windows asks once for administrator permission: node src/cli.ts doctor --permission';
+  return `text work only; the command test failed (${f.works!.reason.slice(0, 120)})`;
 }
 
 export function foundLines(found: Found[]): string[] {
   const other = unsupported();
   return [
-    'Bu bilgisayarda bulunanlar (token harcanmadı)',
+    'Found on this computer (no tokens spent)',
     ...found.map((f) => {
-      const say = !f.installed ? `kurulu değil${INSTALL[f.cli] ? `; üyeliğin varsa: ${INSTALL[f.cli]}` : ''}` : !f.signedIn ? `giriş yapılmamış; giriş için: ${LOGIN[f.cli]}` : [
-        'giriş var', f.plan && `paket: ${f.plan}`, f.models.length > 4 ? `${f.models.length} model` : f.models.join(', '),
-        f.works && commandState(f), f.extra && `ek hesap, kendiliğinden kullanılmaz: hesap=+${f.id}`,
+      const say = !f.installed ? `not installed${INSTALL[f.cli] ? `; if you have a membership: ${INSTALL[f.cli]}` : ''}` : !f.signedIn ? `not signed in; to sign in: ${LOGIN[f.cli]}` : [
+        'signed in', f.plan && `plan: ${f.plan}`, f.models.length > 4 ? `${f.models.length} models` : f.models.join(', '),
+        f.works && commandState(f), f.extra && `extra account, not used by itself: accounts=+${f.id}`,
       ].filter(Boolean).join(' · ');
       return `  ${f.signedIn ? (f.extra ? '?' : '✓') : '✗'} ${f.id.padEnd(14)} ${FAMILY_NAME[f.family].padEnd(7)} ${say}`;
     }),
-    ...(other.length ? [`  Kurulu ama Proofmill henüz kullanamıyor: ${other.join(', ')}`] : []),
+    ...(other.length ? [`  Installed, but Proofmill cannot use it yet: ${other.join(', ')}`] : []),
   ];
 }
 
-const fmt = (n: number) => (n >= 1_000_000 ? `${String(n / 1_000_000).replace('.', ',')} milyon` : `${n / 1000} bin`);
+const fmt = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : `${n / 1000}k`);
 
 export function settingsLines(s: Settings, found: Found[] = []): string[] {
   const rows = jobTable(s, found.filter((f) => f.works?.ok === false).map((f) => f.id));
@@ -57,20 +58,20 @@ export function settingsLines(s: Settings, found: Found[] = []): string[] {
   const first = (family: Family) => s.accounts.find((a) => (a.cli === 'codex' ? 'gpt' : a.cli === 'agy' ? 'gemini' : 'claude') === family)!.id;
   const several = Object.keys(s.usage).length > 1;
   return [
-    'Kim ne yapacak',
-    ...rows.flatMap((r) => [`  ${r.id.padEnd(9)} ${r.label.padEnd(width)}  ${r.who}${r.backup ? `  (${r.backup})` : ''}`, ...(r.warn ? [`  ${' '.repeat(9)} ! ${r.warn}`] : [])]),
-    ...(s.policy.oneFamily ? ['  Tek üyelik: her iş ayrı oturumda ve kendi modelinde yapılır. İkinci bir üyelik, başka ailenin gözü olduğu için denetimi güçlendirir.'] : []),
+    'Who does what',
+    ...rows.flatMap((r) => [`  ${shown(r.id).padEnd(9)} ${r.label.padEnd(width)}  ${r.who}${r.backup ? `  (${r.backup})` : ''}`, ...(r.warn ? [`  ${' '.repeat(9)} ! ${r.warn}`] : [])]),
+    ...(s.policy.oneFamily ? ['  One membership: every job runs in its own session and on its own model. A second membership makes the checks stronger, because another family looks.'] : []),
     '',
-    'Ne kadar kullanılacak',
+    'How much is used',
     ...shares(s.usage).map(({ family, usage, percent }) => {
       const cap = s.caps[first(family)];
-      return `  ${FAMILY_NAME[family].padEnd(7)} ${String(typeof usage === 'number' ? `pay ${usage}` : usage).padEnd(7)} ${several ? `eşdeğer işlerde hedef %${percent} · ` : ''}${cap ? `hesap başına günde en çok ${cap.dailyCalls} çağrı ya da ${fmt(cap.dailyTokens)} token` : family === 'gpt' ? 'günlük sınır yok, hesabın gerçek doluluğu izlenir' : 'günlük sınır yok'}`;
+      return `  ${FAMILY_NAME[family].padEnd(7)} ${String(typeof usage === 'number' ? `share ${usage}` : shown(usage)).padEnd(7)} ${several ? `aim ${percent}% of equal work · ` : ''}${cap ? `per account at most ${cap.dailyCalls} calls or ${fmt(cap.dailyTokens)} tokens a day` : family === 'gpt' ? 'no daily limit, how full the account really is gets watched' : 'no daily limit'}`;
     }),
     '',
-    `Üst sınır (üstü sorulmadan kullanılmaz): ${s.answers.ceiling ?? 'yok'}`,
-    `Hiç kullanılmayacak modeller: ${s.answers.ban?.join(', ') || 'yok'}`,
-    `Yedek sırası: ${s.answers.backup?.join(', ') || 'önerilen sıra'}`,
-    `Dokunulmayacak projeler: ${s.blockedProjects.join(', ') || 'yok'}`,
+    `Ceiling (nothing above it is used without asking): ${s.answers.ceiling ?? 'none'}`,
+    `Models never used: ${s.answers.ban?.join(', ') || 'none'}`,
+    `Backup order: ${s.answers.backup?.join(', ') || 'the suggested one'}`,
+    `Projects never touched: ${s.blockedProjects.join(', ') || 'none'}`,
   ];
 }
 
@@ -79,7 +80,7 @@ function stillFits(found: Found[], a: Answers, say: Talk['say']): Answers {
   let out: Answers = { ...a };
   const gone = (a.use ?? []).filter((id) => !found.some((f) => f.id === id && f.signedIn));
   if (gone.length) {
-    say(`Eski kurulumdaki ${gone.join(', ')} artık kullanılamıyor; çıkarıldı.`);
+    say(`${gone.join(', ')} from the earlier setup can no longer be used; taken out.`);
     const left = a.use!.filter((id) => !gone.includes(id));
     out = { ...out, use: left.length ? left : undefined };
   }
@@ -88,7 +89,7 @@ function stillFits(found: Found[], a: Answers, say: Talk['say']): Answers {
       propose(found, { use: out.use, set: { [job]: v } });
     } catch (e) {
       if (!(e instanceof SettingsError)) throw e;
-      say(`Eski kurulumdaki ${job}=${v} artık geçerli değil; çıkarıldı.`);
+      say(`${shown(job)}=${shown(v)} from the earlier setup no longer holds; taken out.`);
       const { [job]: _, ...set } = out.set!;
       out = { ...out, set };
     }
@@ -102,9 +103,9 @@ export async function screen(found: Found[], start: Answers, t: Talk): Promise<S
   let s = propose(found, a);
   settingsLines(s, found).forEach((l) => t.say(l));
   for (;;) {
-    t.say(`\nEnter: böyle kur. Ayarı kaydeder, sohbete "proofmill" komutunu ekler, üç yöntem notunu GitHub'dan indirir.\n       Bundan sonra bu tablodaki çağrılar için ayrıca izin istenmez.\nDeğiştirmek için yaz; ${HELP}\nVazgeç: q`);
+    t.say(`\nEnter: set it up like this. Saves the settings, adds the "proofmill" command to your chat, downloads three method notes from GitHub.\n       After this, calls in this table do not ask for permission again.\nTo change something, type it; ${HELP}\nLeave: q`);
     const line = (await t.ask('> '))?.trim();
-    if (line === undefined || /^(q|çık|vazgeç)$/i.test(line)) return undefined;
+    if (line === undefined || /^(q|quit)$/i.test(line)) return undefined;
     if (!line) return s;
     try {
       const next = change(found, a, line);
@@ -122,7 +123,7 @@ export async function screen(found: Found[], start: Answers, t: Talk): Promise<S
 }
 
 /**
- * `proofmill modeller --repo DIR`: the models of one project, chosen when its development starts.
+ * `proofmill models --repo DIR`: the models of one project, chosen when its development starts.
  * Without words it shows what holds now; with them, what would change; `save` keeps it.
  */
 export async function projectModels(repo: string, o: { words?: string; save?: boolean; find?: () => Promise<Found[]>; say?: Talk['say']; /** Only the page sets this, after the owner saw the warning: "job" and the "family:model" over the limits. */ allow?: [string, string] } = {}): Promise<void> {
@@ -132,18 +133,18 @@ export async function projectModels(repo: string, o: { words?: string; save?: bo
   let s = now;
   if (o.words || o.save) {
     const found = (await (o.find ?? (() => detect({ tryAccounts: false })))()).filter((f) => base.accounts.some((a) => a.id === f.id));
-    if (/(^|\s)(yasak|blocked|hesap|accounts|kota|usage)=/.test(o.words ?? '')) throw new SettingsError(`hesaplar, kota ve yasak projeler yalnız kurulumda değişir: ${SETUP}`);
+    if (/(^|\s)(yasak|blocked|hesap|accounts|kota|usage)=/.test(o.words ?? '')) throw new SettingsError(`accounts, usage and blocked projects change only in the setup: ${SETUP}`);
     const start = stillFits(found, { ...now.answers, use: base.accounts.map((a) => a.id), usage: base.answers.usage, block: base.blockedProjects }, say);
     const next = change(found, start, o.words ?? '');
     if (o.allow) next.allow = { ...next.allow, [o.allow[0]]: o.allow[1] };
     const freed = (base.answers.ban ?? []).filter((w) => !next.ban?.includes(w));
-    if (freed.length) throw new SettingsError(`${freed.join(', ')} kurulumda yasaklanmış; yasağı yalnız kurulum kaldırır: ${SETUP}`);
-    if (looser(next.ceiling, base.answers.ceiling)) throw new SettingsError(`kurulumdaki üst sınır ${base.answers.ceiling}; bir proje onu yalnız düşürebilir. Yükseltmek için: ${SETUP}`);
+    if (freed.length) throw new SettingsError(`${freed.join(', ')} is banned in the setup; only the setup lifts a ban: ${SETUP}`);
+    if (looser(next.ceiling, base.answers.ceiling)) throw new SettingsError(`the ceiling in the setup is ${base.answers.ceiling}; a project can only lower it. To raise it: ${SETUP}`);
     s = propose(found, next);
   }
   settingsLines(s).forEach((l) => say(l));
-  if (o.save) say(`\nBu proje için kaydedildi: ${writeProjectModels(repo, s, base)}`);
-  else say(o.words ? '\nHenüz kaydedilmedi; aynı komuta --save ekle.' : existsSync(projectFile(repo)) ? '\nBu tablo bu proje için seçildi.' : '\nBu proje için seçim yapılmadı; kurulumdaki tablo geçerli.');
+  if (o.save) say(`\nSaved for this project: ${writeProjectModels(repo, s, base)}`);
+  else say(o.words ? '\nNot saved yet; add --save to the same command.' : existsSync(projectFile(repo)) ? '\nThis table was chosen for this project.' : '\nNothing was chosen for this project; the table from the setup holds.');
 }
 
 /** For every job of this project: who does it now and whom the owner may choose instead. What is banned or over the ceiling is shown with the reason. */
@@ -167,9 +168,9 @@ export function jobChoices(repo: string, found: Found[]): { id: string; label: s
     const set = s.answers.set?.[r.id];
     // Only the code has a number of workers; the page changes who writes, not how many.
     const now = set?.replace(/\*\d$/, '') ?? 'oneri';
-    const own = [...(['kod', 'kritik', 'metin', 'gorsel'].includes(r.id) ? [['sohbet', 'Bu sohbet']] : []), ...(r.id === 'gorsel' ? [['yok', 'Kapalı']] : []), ...models.filter(([v]) => fits(r.id, v, true))];
-    const options = [['oneri', 'Önerilen'], ...own, ...(now !== 'oneri' && !own.some(([v]) => v === now) ? [[now, now]] : [])].map(([value, label]) => {
-      const over = value.includes(':') && !fits(r.id, value) ? refusal(limits, { model: value.slice(value.indexOf(':') + 1), effort: 'low' }) ?? 'sınırın dışında' : undefined;
+    const own = [...(['kod', 'kritik', 'metin', 'gorsel'].includes(r.id) ? [['sohbet', 'This chat']] : []), ...(r.id === 'gorsel' ? [['yok', 'Off']] : []), ...models.filter(([v]) => fits(r.id, v, true))];
+    const options = [['oneri', 'Suggested'], ...own, ...(now !== 'oneri' && !own.some(([v]) => v === now) ? [[now, now]] : [])].map(([value, label]) => {
+      const over = value.includes(':') && !fits(r.id, value) ? refusal(limits, { model: value.slice(value.indexOf(':') + 1), effort: 'low' }) ?? 'outside the limits' : undefined;
       return { value, label, ...(over ? { over } : {}) };
     });
     return { id: r.id, label: r.label, who: r.warn ? `${r.who} (${r.warn})` : r.who, now, options };
@@ -191,7 +192,7 @@ export function installSkill(dir: string, root = ROOT): { file: string; kept?: s
   mkdirSync(path.dirname(file), { recursive: true });
   let kept: string | undefined;
   if (existsSync(file) && readFileSync(file, 'utf8') !== text) {
-    kept = path.join(path.dirname(file), `eski-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.md`);
+    kept = path.join(path.dirname(file), `old-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.md`);
     copyFileSync(file, kept);
   }
   writeFileSync(file, text);
@@ -217,12 +218,12 @@ export interface SetupOptions {
 /** Returns the process exit code. */
 export async function runSetup(o: SetupOptions = {}): Promise<number> {
   const say = o.talk?.say ?? ((l: string) => console.log(l));
-  say('Proofmill kurulumu\n\nHesaplara bakılıyor (en çok bir dakika, model çağrılmaz)…\n');
+  say('Proofmill setup\n\nLooking at your accounts (a minute at most, no model is called)…\n');
   const found = await (o.find ?? (() => detect({ tryAccounts: true })))();
   foundLines(found).forEach((l) => say(l));
   say('');
   if (!found.some((f) => f.signedIn)) {
-    say("Proofmill'in en az bir hesaba ihtiyacı var. Yukarıdan üyeliğin olan birinin komutunu çalıştır, giriş yap, sonra bu kurulumu yeniden başlat.");
+    say('Proofmill needs at least one account. Above, run the command of one you have a membership for, sign in, then start this setup again.');
     return 1;
   }
   let before: Answers = {};
@@ -233,7 +234,7 @@ export async function runSetup(o: SetupOptions = {}): Promise<number> {
       before = stillFits(found, { ...was.answers, block: was.blockedProjects }, say);
     } catch (e) {
       // The list of blocked projects would be lost with it, so a broken file is never replaced silently.
-      if (e instanceof SettingsError) throw new SettingsError(`${e.message}\nDosyayı düzelt ya da kendin kaldır; dokunulmayacak projeler listesi de onda.`);
+      if (e instanceof SettingsError) throw new SettingsError(`${e.message}\nCorrect the file or remove it yourself; it also holds the list of projects never to be touched.`);
       throw e;
     }
   }
@@ -243,7 +244,7 @@ export async function runSetup(o: SetupOptions = {}): Promise<number> {
     s = propose(found, start);
     settingsLines(s, found).forEach((l) => say(l));
     if (!o.save) {
-      say(`\nHenüz kaydedilmedi. Kaydetmek için aynı komuta --save ekle; değişiklikleri tırnak içinde yaz. ${HELP}`);
+      say(`\nNot saved yet. To save, add --save to the same command; put changes in quotes. ${HELP}`);
       return 0;
     }
   } else {
@@ -254,20 +255,20 @@ export async function runSetup(o: SetupOptions = {}): Promise<number> {
       if ('close' in talk) (talk as { close: () => void }).close();
     }
     if (!s) {
-      say('\nVazgeçildi; hiçbir şey kaydedilmedi.');
+      say('\nLeft; nothing was saved.');
       return 1;
     }
   }
 
   const kept = writeSettings(s);
-  say(`\nKaydedildi: ${settingsPath()}${kept ? `\nÖnceki ayar duruyor: ${kept}` : ''}`);
+  say(`\nSaved: ${settingsPath()}${kept ? `\nThe earlier settings are kept: ${kept}` : ''}`);
   const dir = skillDir(s.chat);
   if (dir) {
     const r = installSkill(dir);
-    say(`Sohbet komutu: ${r.file}${r.kept ? ` (eskisi: ${path.basename(r.kept)})` : ''}`);
+    say(`Chat command: ${r.file}${r.kept ? ` (the old one: ${path.basename(r.kept)})` : ''}`);
   }
   const r = await (o.sync ?? (() => syncSkills(SKILL_CACHE, loadRegistry())))();
-  say(`Yöntem notları: ${r.synced.length} indirildi, ${r.skipped.length} zaten vardı${r.failed.length ? `, ${r.failed.length} indirilemedi (Proofmill onsuz da çalışır)` : ''}`);
-  say(dir ? `Hazır. ${s.chat === 'claude' ? 'Claude Code' : 'Codex'} sohbetine "proofmill: bir fikrim var" yaz.` : 'Hazır. Komutlar: node src/cli.ts');
+  say(`Method notes: ${r.synced.length} downloaded, ${r.skipped.length} already there${r.failed.length ? `, ${r.failed.length} could not be downloaded (Proofmill works without them)` : ''}`);
+  say(dir ? `Ready. In a ${s.chat === 'claude' ? 'Claude Code' : 'Codex'} chat, type "proofmill: I have an idea".` : 'Ready. Commands: node src/cli.ts');
   return 0;
 }

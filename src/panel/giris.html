@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,7 +28,7 @@ p{color:var(--dim);min-height:1.5em}
 </style>
 </head>
 <body>
-<form id="f"><img src="/icon.png?v=2" alt="Proofmill" width="84" height="84"><label for="p">Şifre</label><input id="p" type="password" autocomplete="current-password" required autofocus><button id="b">Gir</button><p id="s" role="alert"></p></form>
+<form id="f"><img src="/icon.png?v=2" alt="Proofmill" width="84" height="84"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required autofocus><button id="b">Enter</button><p id="s" role="alert"></p></form>
 <script>
 const $ = (id) => document.getElementById(id);
 $('f').onsubmit = async (e) => {
@@ -37,8 +37,8 @@ $('f').onsubmit = async (e) => {
   try {
     const r = await fetch('/giris', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('p').value }) });
     if (r.ok) { location.replace('/'); return; }
-    $('s').textContent = (await r.json().catch(() => ({}))).error || 'Olmadı, yeniden dene';
-  } catch { $('s').textContent = 'Bağlantı yok'; }
+    $('s').textContent = (await r.json().catch(() => ({}))).error || 'It failed, try again';
+  } catch { $('s').textContent = 'No connection'; }
   $('b').disabled = false; $('p').select();
 };
 </script>

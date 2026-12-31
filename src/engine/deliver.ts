@@ -1,11 +1,11 @@
 // `proofmill deliver`: puts finished work where the agreement says it goes, without waiting for the
-// owner. The choice is one line in docs/proofmill/anlasma.md, read from the main branch before the
+// owner. The choice is one line in docs/proofmill/agreement.md, read from the main branch before the
 // work is on it, so the work cannot choose for itself:
-//   Teslim: dal         leave it on its branch, on this computer
-//   Teslim: github      send its branch to GitHub; the main branch does not change
-//   Teslim: birlestir   join it to the main branch on this computer
-//   Teslim: gonder      join it, then push the main branch (without a GitHub repository: birlestir)
-// Without a line it is "github" when the project's repository is private, else "dal".
+//   Delivery: branch   leave it on its branch, on this computer
+//   Delivery: github   send its branch to GitHub; the main branch does not change
+//   Delivery: merge    join it to the main branch on this computer
+//   Delivery: push     join it, then push the main branch (without a GitHub repository: merge)
+// Without a line it is "github" when the project's repository is private, else "branch".
 // No model decides anything here. The joined commit passes every check again before a branch moves,
 // and whatever does not fit is left as it was, with the reason.
 
@@ -21,8 +21,9 @@ import { passedNames, readIf, rulesIn, rulesWithoutTest } from './rules.ts';
 import { makeGit, publishBranch, type Git } from './task-run.ts';
 import { assertAllowedProject } from './task.ts';
 import { TaskError } from './task-types.ts';
+import { papersOf } from '../papers.ts';
 
-export const AGREEMENT_FILE = 'docs/proofmill/anlasma.md';
+export const AGREEMENT_FILE = papersOf('agreement')[0];
 export type Delivery = 'dal' | 'github' | 'birlestir' | 'gonder';
 const WORDS: Record<string, Delivery> = { dal: 'dal', branch: 'dal', github: 'github', birlestir: 'birlestir', 'birleştir': 'birlestir', merge: 'birlestir', gonder: 'gonder', 'gönder': 'gonder', push: 'gonder' };
 
@@ -32,14 +33,16 @@ export function deliveryIn(text: string): Delivery | undefined {
   if (!lines.length) return undefined;
   const all = new Set(lines.map((l) => WORDS[l.toLowerCase()]));
   const [one] = all;
-  if (all.size !== 1 || !one) throw new TaskError(`${AGREEMENT_FILE}: "Teslim:" must be one of dal, github, birlestir, gonder`);
+  if (all.size !== 1 || !one) throw new TaskError(`${AGREEMENT_FILE}: "Delivery:" must be one of branch, github, merge, push`);
   return one;
 }
+
+const agreementAt = (git: ReturnType<typeof makeGit>, repo: string, at: string): string => papersOf('agreement').map((f) => git(repo, ['show', `${at}:${f}`], [0, 128]).out).find(Boolean) ?? '';
 
 /** Where finished work of this project goes, as its main branch says. */
 export function deliveryOf(repo: string, known: () => boolean = () => isPrivate(repo)): Delivery {
   const git = makeGit(ensureNoPushHooks(repo));
-  const said = deliveryIn(git(repo, ['show', `refs/heads/${mainBranch(git, repo)}:${AGREEMENT_FILE}`], [0, 128]).out);
+  const said = deliveryIn(agreementAt(git, repo, `refs/heads/${mainBranch(git, repo)}`));
   return said ?? (known() ? 'github' : 'dal');
 }
 
@@ -104,7 +107,7 @@ function handOver(o: DeliverOptions): Delivered {
   const passed = o.store.verified(o.kind, o.id);
   if (!passed) return stay(`${o.kind} ${o.id} did not pass (or is older than this command); only verified work is delivered`);
   const into = mainBranch(git, repo);
-  const agreement = (at: string) => git(repo, ['show', `${at}:${AGREEMENT_FILE}`], [0, 128]).out;
+  const agreement = (at: string) => agreementAt(git, repo, at);
   const said = deliveryOf(repo, o.known);
   // Without a repository there is nowhere to push; joining it here is as far as it can go.
   const alone = said === 'gonder' && originTrouble(git, repo) === NO_ORIGIN;
@@ -114,7 +117,7 @@ function handOver(o: DeliverOptions): Delivered {
   if (want === 'dal') return { at: 'dal', ok: true, notes: [deliveryIn(agreement(`refs/heads/${into}`)) ? `the agreement leaves the work on ${branch}` : `the work stays on ${branch}, on this computer: ${AGREEMENT_FILE} does not say where it goes, and there is no private GitHub repository`], commit: passed.commit };
   const from = o.from && git(repo, ['merge-base', '--is-ancestor', o.from, passed.commit], [0, 1, 128]).status === 0 ? o.from : passed.base;
   if (want === 'github') {
-    say(`${branch} GitHub'a gönderiliyor`);
+    say(`${branch} is being pushed to GitHub`);
     const why = sendBranch({ repo, branch, commit: passed.commit, base: from, approved: o.approved, known: o.known });
     return why ? stay(why) : { at: 'github', ok: true, notes: [], commit: passed.commit, into: branch };
   }
@@ -134,7 +137,7 @@ function handOver(o: DeliverOptions): Delivered {
     // The work may stand on commits that main does not show, such as another branch.
     const under = git(repo, ['rev-list', from, `^${there}`]).out.trim();
     if (under && !o.approved) return stay(`the work stands on ${under.split('\n').length} commit(s) that are not on origin and would go out with it; after the owner's yes, run it again with --approved`);
-    if (deliveryIn(agreement(there)) !== want) return stay(`the agreement on origin does not say "gonder"`);
+    if (deliveryIn(agreement(there)) !== want) return stay(`the agreement on origin does not say "push"`);
     base = there;
   }
 
@@ -142,12 +145,12 @@ function handOver(o: DeliverOptions): Delivered {
   if (here && git(repo, ['status', '--porcelain', '--untracked-files=no']).out.trim()) return stay(`${into} is checked out with changes that are not committed`);
   if (!here && git(repo, ['worktree', 'list', '--porcelain']).out.split(/\r?\n/).includes(`branch refs/heads/${into}`)) return stay(`${into} is checked out in another folder`);
 
-  const wt = openTaskWorktree(repo, { name: `teslim-${o.kind}-${o.id}-${Date.now().toString(36)}`, base });
+  const wt = openTaskWorktree(repo, { name: `deliver-${o.kind}-${o.id}-${Date.now().toString(36)}`, base });
   try {
     linkNodeModules(wt);
     const gates = () => o.gates ?? loadGates(wt.dir);
     if (!gates().some((g) => g.kind === 'test')) return stay(`${into} has no test command, so the joined work cannot be checked`);
-    say(`${into} ölçülüyor`);
+    say(`${into} is being measured`);
     const wanted = gates();
     const before = new Map<string, GateResult>(wanted.map((g) => [g.name, runGate(wt.dir, g)]));
     git(wt.dir, ['reset', '--hard', '-q', base]);
@@ -164,7 +167,7 @@ function handOver(o: DeliverOptions): Delivered {
     }
     if (deliveryIn(agreement(joined)) !== said) return stay('the work itself changes the delivery line of the agreement');
 
-    say('birleşmiş hâli deneniyor');
+    say('the merged result is being tested');
     const after = new Map<string, GateResult>();
     for (const g of gates()) {
       const r = runGate(wt.dir, g);
@@ -190,7 +193,7 @@ function handOver(o: DeliverOptions): Delivered {
 
     if (want === 'gonder') {
       const live = deployHints(wt.dir, files);
-      say(`${into} gönderiliyor`);
+      say(`${into} is being pushed`);
       // Never forced: if origin moved since the fetch, git refuses and nothing has changed anywhere.
       const p = ownGit(wt.dir, ['push', '--quiet', '--no-follow-tags', 'origin', `${joined}:refs/heads/${into}`]);
       if (!p.ok) return stay(`origin refused the push: ${p.err.split('\n').find((l) => /reject|error|denied|fatal/i.test(l)) ?? p.err.split('\n')[0]}`);

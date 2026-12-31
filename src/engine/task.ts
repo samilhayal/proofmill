@@ -50,6 +50,7 @@ import { leftoverRules } from './leftover.ts';
 import { loadHidden } from '../tests/hidden.ts';
 import { makeGit, publishBranch, TaskRun, type Checked } from './task-run.ts';
 import { TaskError, type Mode, type TaskOptions, type TaskReport } from './task-types.ts';
+import { shown } from '../words.ts';
 
 export { riskOfChange, TaskError, type Mode, type StepLog, type TaskOptions, type TaskReport } from './task-types.ts';
 
@@ -202,7 +203,7 @@ async function work(t: TaskRun, cp: TaskCheckpoint, resumed?: string): Promise<T
     return t.report;
   };
 
-  /** A task stopped by a limit keeps its record for `devam`; a finished one needs it no more. */
+  /** A task stopped by a limit keeps its record for `continue`; a finished one needs it no more. */
   const keepOrClose = (status: TaskStatus): void => {
     try {
       if (resumed && cp.bare) {
@@ -328,7 +329,7 @@ export function reportClosed(repo: string, store: Store, taskId: number, why: st
   const file = path.join(repo, '.proofmill', 'reports', `task-${taskId}.md`);
   const note = `closed by hand after "${cp?.stage ?? 'start'}": ${why || 'no reason given (tasks --abandon N --why "...")'}`;
   if (existsSync(file)) {
-    writeFileSync(file, `${readFileSync(file, 'utf8').trimEnd()}\n\n## Kapatıldı\n- ${redactSecrets(note).text}\n`);
+    writeFileSync(file, `${readFileSync(file, 'utf8').trimEnd()}\n\n## Closed\n- ${redactSecrets(note).text}\n`);
     return file;
   }
   return writeReport(repo, {
@@ -346,26 +347,26 @@ function writeReport(repo: string, r: TaskReport, request: string): string {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `task-${r.taskId}.md`);
   const lines = [
-    `# Görev ${r.taskId} — ${r.status}`,
+    `# Task ${r.taskId} — ${shown(r.status)}`,
     '',
-    `Mod: ${r.mode} · risk: ${r.risk}${r.branch ? ` · dal: \`${r.branch}\` (${r.commit?.slice(0, 8)})` : ''}`,
+    `Mode: ${r.mode} · risk: ${r.risk}${r.branch ? ` · branch: \`${r.branch}\` (${r.commit?.slice(0, 8)})` : ''}`,
     '',
-    '## Talep',
+    '## Request',
     request,
     '',
-    '## Adımlar',
+    '## Steps',
     ...r.steps.map((s) => `- ${s.ok ? '✓' : '✗'} ${s.step}: ${s.note.split('\n')[0]}`),
   ];
-  if (r.oneFamily) lines.push('', 'Not: tek üyelik kullanıldı. Kodu yazan ve denetleyen aynı ailenin ayrı oturumları; iki farklı ailenin baktığı bir işten daha zayıf bir denetimdir.');
-  if (r.replan) lines.push('', '## Plana dönüyor', `${r.replan.cause === 'test' ? 'Kilitli test yanlış' : 'Şartname yanlış ya da belirsiz'} (${r.replan.owner ? 'kullanıcı karar verir' : 'planı yazan düzeltir'}). ${r.replan.where}: ${r.replan.problem}`, `Öneri: ${r.replan.suggestion}`);
-  if (r.paused) lines.push('', '## Yarıda kaldı', `Sınır ya da bekleme yüzünden durdu: ${r.paused}`, `Sürdür: devam --repo "${repo}" --task ${r.taskId}`);
-  if (r.decisions?.length) lines.push('', '## Yazanın verdiği kararlar (uygunsa docs/proofmill/kararlar.md dosyasına ekle)', ...r.decisions.map((d) => `- ${d}`));
-  if (r.asks.length) lines.push('', '## Senin kararın', ...r.asks.map((a) => `- ${a}`));
-  if (r.findings.length) lines.push('', '## Bulgular', ...r.findings.map((f) => `- #${f.id} [${f.severity}] ${f.status}: ${f.claim}`));
+  if (r.oneFamily) lines.push('', 'Note: one membership was used. The writer and the reviewer were separate sessions of the same family; that is a weaker check than two different families.');
+  if (r.replan) lines.push('', '## Back to the plan', `${r.replan.cause === 'test' ? 'A locked test is wrong' : 'The specification is wrong or unclear'} (${r.replan.owner ? 'the user decides' : 'whoever wrote the plan corrects it'}). ${r.replan.where}: ${r.replan.problem}`, `Suggestion: ${r.replan.suggestion}`);
+  if (r.paused) lines.push('', '## Stopped halfway', `Stopped by a limit or a wait: ${r.paused}`, `Go on: continue --repo "${repo}" --task ${r.taskId}`);
+  if (r.decisions?.length) lines.push('', '## Decisions the writer made (add them to docs/proofmill/decisions.md if they fit)', ...r.decisions.map((d) => `- ${d}`));
+  if (r.asks.length) lines.push('', '## Your decision', ...r.asks.map((a) => `- ${a}`));
+  if (r.findings.length) lines.push('', '## Findings', ...r.findings.map((f) => `- #${f.id} [${f.severity}] ${shown(f.status)}: ${f.claim}`));
   if (r.spend?.length) {
     const sum = (f: 'input' | 'cached' | 'output') => r.spend!.reduce((n, s) => n + s[f], 0);
-    lines.push('', '## Harcama', `Toplam: ${k(sum('input') - sum('cached'))} yeni giriş, ${k(sum('cached'))} önbellekten, ${k(sum('output'))} çıkış`,
-      ...r.spend.map((s) => `- ${s.step} (${s.agent}): ${k(s.input - s.cached)} yeni · ${k(s.cached)} önbellek · ${k(s.output)} çıkış${s.estimated ? ' (tahmin)' : ''}`));
+    lines.push('', '## Spent', `Total: ${k(sum('input') - sum('cached'))} new input, ${k(sum('cached'))} from cache, ${k(sum('output'))} output`,
+      ...r.spend.map((s) => `- ${s.step} (${s.agent}): ${k(s.input - s.cached)} new · ${k(s.cached)} cached · ${k(s.output)} output${s.estimated ? ' (estimate)' : ''}`));
   }
   writeFileSync(file, `${lines.join('\n')}\n`);
   return file;

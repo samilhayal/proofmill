@@ -67,7 +67,7 @@ export interface TaskReport {
   decisions?: string[];
   /** The plan, not the code, has to change before this work can pass. */
   replan?: { cause: 'request' | 'test'; where: string; problem: string; owner: boolean; suggestion: string };
-  /** Stopped by a limit, not by its result: `proofmill devam` goes on with it. */
+  /** Stopped by a limit, not by its result: `proofmill continue` goes on with it. */
   paused?: string;
   reportFile?: string;
   /** Tokens per model call; cached input is shown apart because it costs far less quota. */

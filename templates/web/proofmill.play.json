@@ -2,12 +2,12 @@
   "start": { "cmd": "npx", "args": ["vite", "--port", "{port}", "--strictPort", "--host", "127.0.0.1"] },
   "flows": [
     {
-      "name": "acilis",
+      "name": "opening",
       "steps": [
-        { "expect": "Başlangıç sayısı: 0" },
-        { "shot": "ilk" },
-        { "tap": "Başla" },
-        { "expect": "Başlangıç sayısı: 1" },
+        { "expect": "Starts: 0" },
+        { "shot": "first" },
+        { "tap": "Start" },
+        { "expect": "Starts: 1" },
         { "keeps": "#count" }
       ]
     }

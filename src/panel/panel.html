@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -244,62 +244,62 @@ textarea.field{resize:none;line-height:1.4;field-sizing:content}
 <symbol id="kisi" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c.8-4 3.800-6 7.500-6s6.700 2 7.500 6"/></symbol>
 <symbol id="yildiz" viewBox="0 0 24 24"><path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"/></symbol>
 </defs></svg>
-<header><button id="name" type="button" aria-label="Proje değiştir"><img src="/icon.png?v=2" alt="" width="42" height="42"><span><b>Proofmill</b><span id="title">…</span></span></button><span class="pill" id="live" role="status">bakılıyor</span><button id="b-ayarlar" type="button" aria-label="Ayarlar" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></header>
+<header><button id="name" type="button" aria-label="Change project"><img src="/icon.png?v=2" alt="" width="42" height="42"><span><b>Proofmill</b><span id="title">…</span></span></button><span class="pill" id="live" role="status">looking</span><button id="b-ayarlar" type="button" aria-label="Settings" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></header>
 <main>
   <section data-tab="durum" id="t-durum" role="tabpanel" aria-labelledby="b-durum">
-    <div class="card hero"><div class="count" id="count"></div><p id="doing"></p><svg id="line" viewBox="0 0 360 240" role="group" aria-label="Atölye"></svg><div id="tell" aria-live="polite"></div></div>
-    <div class="card mine" id="mineBox" hidden><ul id="mine"></ul><button class="btn go" id="askGo" type="button">Bak ve onayla</button></div>
+    <div class="card hero"><div class="count" id="count"></div><p id="doing"></p><svg id="line" viewBox="0 0 360 240" role="group" aria-label="Workshop"></svg><div id="tell" aria-live="polite"></div></div>
+    <div class="card mine" id="mineBox" hidden><ul id="mine"></ul><button class="btn go" id="askGo" type="button">Look and approve</button></div>
     <div class="card" id="partBox" hidden><ul class="rows" id="parts"></ul></div>
-    <div class="card" id="accBox"><h3>Dolan limit</h3><ul id="acc"></ul></div>
-    <div class="card" id="scoreBox"><h3>Puan</h3><ul class="bars" id="scores"></ul></div>
+    <div class="card" id="accBox"><h3>Limits used</h3><ul id="acc"></ul></div>
+    <div class="card" id="scoreBox"><h3>Score</h3><ul class="bars" id="scores"></ul></div>
     <div class="card" id="readyBox"><div class="row" id="readyHead"></div><ul class="chips" id="ready"></ul></div>
   </section>
-  <section data-tab="projeler" id="t-projeler" role="tabpanel" aria-labelledby="b-projeler" hidden><h2>Projeler</h2><div id="projects"></div></section>
+  <section data-tab="projeler" id="t-projeler" role="tabpanel" aria-labelledby="b-projeler" hidden><h2>Projects</h2><div id="projects"></div></section>
   <section data-tab="kriterler" id="t-kriterler" role="tabpanel" aria-labelledby="b-kriterler" hidden>
-    <div class="bar top"><h2>Kriterler</h2><button class="btn" id="add" type="button">Ekle</button></div>
+    <div class="bar top"><h2>Criteria</h2><button class="btn" id="add" type="button">Add</button></div>
     <p class="sub" id="needWhat"></p>
     <ul id="crits"></ul>
-    <div class="card" id="openBox" hidden><h3>İkinci modelin itirazı</h3><ul class="rows" id="open"></ul></div>
-    <div class="card"><h3>Koddan başka gereken</h3><div class="jobs" id="jobs" role="group" aria-label="Koddan başka gereken işler"></div></div>
+    <div class="card" id="openBox" hidden><h3>The second model objects</h3><ul class="rows" id="open"></ul></div>
+    <div class="card"><h3>Needed besides code</h3><div class="jobs" id="jobs" role="group" aria-label="Work needed besides code"></div></div>
     <p class="sub" id="needSay" role="status"></p>
-    <div id="saveBar" hidden><button class="btn go" id="save" type="button">Onayla</button></div>
+    <div id="saveBar" hidden><button class="btn go" id="save" type="button">Approve</button></div>
   </section>
   <section data-tab="modeller" id="t-modeller" role="tabpanel" aria-labelledby="b-modeller" hidden>
-    <h2>Modeller</h2>
-    <p class="sub" id="modelSay" role="status">Hesaplara bakılıyor</p>
+    <h2>Models</h2>
+    <p class="sub" id="modelSay" role="status">Looking at the accounts</p>
     <div class="card"><ul class="models" id="models"></ul></div>
   </section>
-  <section data-tab="ayarlar" id="t-ayarlar" aria-label="Ayarlar" hidden>
-    <h2>Ayarlar</h2>
-    <a class="card row" id="how" href="/how"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span><span><b>How it works</b><small>Interactive tour, in English</small></span></a>
-    <details class="card" id="phoneBox" hidden><summary>Telefon</summary><p id="phoneAt" role="status" style="margin:6px 0 14px;overflow-wrap:anywhere"></p><form class="bar" id="phoneForm"><input class="field" id="pass" type="password" autocomplete="new-password" aria-label="Telefon şifresi"><button class="btn go">Şifreyi kaydet</button><button class="btn" id="out" type="button">Telefonları çıkar</button></form></details>
-    <details class="card" id="logBox"><summary>Olaylar</summary><ul class="log" id="log" tabindex="0" aria-label="Olaylar"></ul></details>
+  <section data-tab="ayarlar" id="t-ayarlar" aria-label="Settings" hidden>
+    <h2>Settings</h2>
+    <a class="card row" id="how" href="/how"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span><span><b>How it works</b><small>Interactive tour</small></span></a>
+    <details class="card" id="phoneBox" hidden><summary>Phone</summary><p id="phoneAt" role="status" style="margin:6px 0 14px;overflow-wrap:anywhere"></p><form class="bar" id="phoneForm"><input class="field" id="pass" type="password" autocomplete="new-password" aria-label="Phone password"><button class="btn go">Save password</button><button class="btn" id="out" type="button">Sign phones out</button></form></details>
+    <details class="card" id="logBox"><summary>Events</summary><ul class="log" id="log" tabindex="0" aria-label="Events"></ul></details>
   </section>
 </main>
-<nav class="tabs" role="tablist" aria-label="Bölümler" id="tabs"></nav>
+<nav class="tabs" role="tablist" aria-label="Sections" id="tabs"></nav>
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.map((k) => (k instanceof Node ? k : String(k)))); return e; };
 const svg = (tag, at, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); e.append(...kids); return e; };
 const icon = (name) => svg('svg', { class: 'i', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('use', { href: `#${$(name) instanceof SVGSymbolElement ? name : 'yildiz'}` }));
 const badge = (name, cls = '') => el('span', `ico ${cls}`, icon(name));
-const clock = (t) => new Date(t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-const long = (min) => (min < 60 ? `${min} dk` : `${Math.floor(min / 60)} sa ${min % 60} dk`);
+const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const long = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`);
 const passed = (since) => { const s = Math.max(0, Math.round((Date.now() - since) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const day = (t) => (t ? new Date(t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) : '');
+const day = (t) => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
 // Two letters and a colour of its own, so a project is known at a glance.
 function paint(t, name) {
   const words = name.split(/[\s_-]+/).filter(Boolean);
-  t.textContent = (words.length > 1 ? words.slice(-2).map((w) => w[0]).join('') : name.slice(0, 2)).toLocaleUpperCase('tr-TR');
+  t.textContent = (words.length > 1 ? words.slice(-2).map((w) => w[0]).join('') : name.slice(0, 2)).toUpperCase();
   t.style.setProperty('--h', ([...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 9973, 7) * 137.5) % 360);
   return t;
 }
 const WHO = { claude: 'Claude', codex: 'GPT', agy: 'Gemini' };
 const nameOf = (id) => { const [first, ...rest] = id.split('-'); return [WHO[first] ?? first, ...rest].join(' '); };
-const familyOf = (text) => (/claude|opus|sonnet|haiku|fable|sohbet/i.test(text) ? 'claude' : /gemini|agy/i.test(text) ? 'gemini' : /gpt|codex/i.test(text) ? 'gpt' : '');
+const familyOf = (text) => (/claude|opus|sonnet|haiku|fable|sohbet|chat/i.test(text) ? 'claude' : /gemini|agy/i.test(text) ? 'gemini' : /gpt|codex/i.test(text) ? 'gpt' : '');
 
 // ── Tabs ──
-const TABS = [['durum', 'Durum'], ['projeler', 'Projeler'], ['kriterler', 'Kriterler'], ['modeller', 'Modeller']];
+const TABS = [['durum', 'Status'], ['projeler', 'Projects'], ['kriterler', 'Criteria'], ['modeller', 'Models']];
 let tab = 'durum';
 const places = {};
 function openTab(id) {
@@ -326,11 +326,11 @@ let proj = null, list = [];
 const of = (url) => (proj ? `${url}?p=${proj}` : url);
 function showProjects() {
   $('projects').replaceChildren(...list.map((p) => {
-    const say = p.running ? `çalışıyor${p.of ? `, ${p.done}/${p.of}` : ''}` : p.waits ? 'seni bekliyor' : day(p.at);
+    const say = p.running ? `working${p.of ? `, ${p.done}/${p.of}` : ''}` : p.waits ? 'waits for you' : day(p.at);
     const b = el('button', 'row', paint(el('span', 'tile'), p.name), el('div', '', el('b', '', p.name), el('small', p.running ? 'live' : p.waits ? 'look' : '', say)));
     b.type = 'button';
     if (p.id === proj) b.setAttribute('aria-current', 'true');
-    b.onclick = () => { if (p.id !== proj) { if (dirty && !confirm('Kriterlerde kaydedilmemiş değişiklik var. Yine de geçilsin mi?')) return; places.durum = 0; go(p.id); } openTab('durum'); };
+    b.onclick = () => { if (p.id !== proj) { if (dirty && !confirm('The criteria have changes that are not saved. Switch anyway?')) return; places.durum = 0; go(p.id); } openTab('durum'); };
     return b;
   }));
   $('b-projeler').className = list.some((p) => p.id !== proj && (p.running || p.waits)) ? 'dot' : '';
@@ -339,17 +339,17 @@ const loadProjects = async () => { const r = await fetch('/projeler', { cache: '
 async function go(id) {
   proj = id; if (id) localStorage.setItem('proje', id);
   last = ''; need = undefined; dirty = false; rows = [];
-  $('crits').replaceChildren(); $('models').replaceChildren(); $('modelSay').textContent = 'Hesaplara bakılıyor';
+  $('crits').replaceChildren(); $('models').replaceChildren(); $('modelSay').textContent = 'Looking at the accounts';
   showProjects();
   loadModels();
   await look();
 }
 
 // ── The line: only what really happens moves ──
-const STATIONS = [['plan', 'Plan', 'arastirma'], ['yaz', 'Yazma', 'kod'], ['dene', 'Deneme', 'test'], ['denet', 'Denetim', 'denetim']];
+const STATIONS = [['plan', 'Plan', 'arastirma'], ['yaz', 'Write', 'kod'], ['dene', 'Test', 'test'], ['denet', 'Review', 'denetim']];
 const X = (i) => 40 + i * 70;
-const stationOf = (what) => (/kodu yaz|düzelt|resim|takılan/.test(what) ? 1 : /deneme/.test(what) ? 2 : /kodu denet|puan|ekran/.test(what) ? 3 : 0);
-function buildLine(names = [...STATIONS.map(([, n]) => n), 'Biten'], hour = new Date().getHours()) {
+const stationOf = (what) => (/writing the code|fixing|pictures|stuck/.test(what) ? 1 : /tests/.test(what) ? 2 : /reviewing|scoring|screens/.test(what) ? 3 : 0);
+function buildLine(names = [...STATIONS.map(([, n]) => n), 'Done'], hour = new Date().getHours()) {
   const g = (cls, ...kids) => svg('g', { class: cls }, ...kids);
   const box = (x, y, width, height, rx, more = {}) => svg('rect', { x, y, width, height, rx, ...more });
   const path = (d, more = {}) => svg('path', { d, ...more });
@@ -414,7 +414,7 @@ function buildLine(names = [...STATIONS.map(([, n]) => n), 'Biten'], hour = new 
   $('line').querySelectorAll('.bot').forEach((b, i) => touch(b, String(i), names[i], X(i) - 33, 14, 66, 224));
   const cart = g('', say(0, 0, ''));
   touch(cart, 'pile', names[4], 294, 92, 62, 146);
-  touch(window_, 'night', 'Gece nöbeti', 294, 14, 58, 68);
+  touch(window_, 'night', 'Night watch', 294, 14, 58, 68);
   $('line').append(cart);
   $('line').querySelectorAll('.zz').forEach((z, i) => later(z, i * .8));
   $('line').crate = crate;
@@ -427,20 +427,20 @@ function tell() {
   $('line').querySelectorAll('[data-at]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.at === told)));
   // A picker that is open must not be taken away under the finger.
   if ($('tell').contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
-  if (told === null || !state) { $('tell').replaceChildren(...(localStorage.getItem('dokundu') ? [] : [el('p', '', 'Bir robota dokun')])); if ($('tell').firstChild) $('tell').firstChild.id = 'hint'; $('tell').hidden = !$('tell').firstChild; return; }
+  if (told === null || !state) { $('tell').replaceChildren(...(localStorage.getItem('dokundu') ? [] : [el('p', '', 'Touch a robot')])); if ($('tell').firstChild) $('tell').firstChild.id = 'hint'; $('tell').hidden = !$('tell').firstChild; return; }
   $('tell').hidden = false;
-  const shut = el('button', '', '×'); shut.type = 'button'; shut.setAttribute('aria-label', 'Kapat'); shut.onclick = () => { told = null; tell(); };
+  const shut = el('button', '', '×'); shut.type = 'button'; shut.setAttribute('aria-label', 'Close'); shut.onclick = () => { told = null; tell(); };
   const top = (ic, cls, title, sub, t) => el('div', 'row', badge(ic, cls), el('div', '', el('b', '', title), el('small', '', sub)), ...(t ? [t] : []), shut);
   const jobs = (ids) => { const mine = rows.filter((r) => ids.includes(r.id) && used(r)); return mine.length ? [el('ul', 'models', ...mine.map((r) => jobRow(r, 'at')))] : []; };
   if (told === 'pile') {
     const done = state.parts.filter((p) => p.state === 'bitti');
-    $('tell').replaceChildren(top('tamam', 'ok', done.length ? `${done.length} parça bitti` : 'Henüz biten yok', state.parts.length ? `${state.parts.length - done.length} parça kaldı` : 'Biten parçalar burada birikir'), el('ul', 'chips', ...done.map((p) => el('li', '', p.title || p.id))));
+    $('tell').replaceChildren(top('tamam', 'ok', done.length ? `${done.length} part${done.length === 1 ? '' : 's'} finished` : 'Nothing finished yet', state.parts.length ? `${state.parts.length - done.length} left` : 'Finished parts pile up here'), el('ul', 'chips', ...done.map((p) => el('li', '', p.title || p.id))));
   } else if (told === 'night') {
-    $('tell').replaceChildren(top('bekci', state.sleepsUntil ? 'suruyor' : '', 'Gece nöbeti', state.sleepsUntil ? `${clock(state.sleepsUntil)} bekleniyor` : 'Sen uyurken takılan işe bakar'), ...jobs(['bekci']));
+    $('tell').replaceChildren(top('bekci', state.sleepsUntil ? 'suruyor' : '', 'Night watch', state.sleepsUntil ? `waiting until ${clock(state.sleepsUntil)}` : 'Looks at stuck work while you sleep'), ...jobs(['bekci']));
   } else {
     const i = Number(told), now = state.now.filter((x) => stationOf(x.what) === i), engine = i === 2 && state.running && !state.now.length && !state.sleepsUntil;
     const t = now[0] && el('time', '', passed(now[0].since)); if (t) t.dataset.since = now[0].since;
-    $('tell').replaceChildren(top(STATIONS[i][2], now[0] ? familyOf(now[0].who) : engine ? 'ok' : '', STATIONS[i][1], now[0] ? now.map((x) => `${x.what}, ${x.who}`).join('; ') : engine ? 'denemeler koşuyor' : 'uyuyor, sırası gelince uyanır', t), ...jobs(JOBS[i]));
+    $('tell').replaceChildren(top(STATIONS[i][2], now[0] ? familyOf(now[0].who) : engine ? 'ok' : '', STATIONS[i][1], now[0] ? now.map((x) => `${x.what}, ${x.who}`).join('; ') : engine ? 'the tests are running' : 'asleep, wakes up when it is needed', t), ...jobs(JOBS[i]));
   }
 }
 function poke(node) {
@@ -489,23 +489,23 @@ function show(s) {
   document.body.className = s.sleepsUntil ? 'nap' : s.running ? 'on' : '';
   if ($('title').textContent !== s.project) { $('line').replaceChildren(); told = null; } // another project: its own line
   $('title').textContent = s.project;
-  $('live').textContent = s.sleepsUntil ? `${clock(s.sleepsUntil)} bekleniyor` : s.running ? 'çalışıyor' : 'boşta';
+  $('live').textContent = s.sleepsUntil ? `waiting until ${clock(s.sleepsUntil)}` : s.running ? 'working' : 'idle';
   drawLine(s, done);
-  $('count').replaceChildren(...(n ? [el('strong', '', done, el('i', '', `/${n}`)), el('small', '', s.minutesLeft ? `en az ${long(s.minutesLeft)}` : done === n ? 'bitti' : 'parça bitti')]
-    : [el('strong', 'word', s.running ? 'Sürüyor' : 'Herkes dinleniyor')]));
-  $('doing').textContent = s.doing !== 'iş yok' ? s.doing : s.running ? '' : 'Yeni işi sohbette başlatırsın';
+  $('count').replaceChildren(...(n ? [el('strong', '', done, el('i', '', `/${n}`)), el('small', '', s.minutesLeft ? `at least ${long(s.minutesLeft)}` : done === n ? 'finished' : 'parts finished')]
+    : [el('strong', 'word', s.running ? 'At work' : 'Everyone is resting')]));
+  $('doing').textContent = s.doing !== 'no work' ? s.doing : s.running ? '' : 'You start new work in the chat';
   owner = s.owner;
   asks();
   const active = s.parts.filter((p) => p.state === 'suruyor' || p.state === 'takildi');
   $('partBox').hidden = !active.length;
-  $('parts').replaceChildren(...active.map((p) => el('li', 'row', badge(p.state === 'takildi' ? 'kritik' : 'kod', p.state), el('div', '', el('b', '', p.title || p.id), el('small', p.state === 'takildi' ? 'bad' : '', p.note || (p.state === 'takildi' ? 'takıldı' : 'yapılıyor'))))));
+  $('parts').replaceChildren(...active.map((p) => el('li', 'row', badge(p.state === 'takildi' ? 'kritik' : 'kod', p.state), el('div', '', el('b', '', p.title || p.id), el('small', p.state === 'takildi' ? 'bad' : '', p.note || (p.state === 'takildi' ? 'stuck' : 'being made'))))));
   $('accBox').hidden = !s.accounts.length;
   $('acc').replaceChildren(...s.accounts.map((a) => {
     // The fuller of the two limits is the one that stops the work.
     const known = a.five !== undefined || a.week !== undefined, share = Math.round(Math.max(a.five ?? 0, a.week ?? 0));
-    const li = el('li', 'mini-ring', el('div', '', svg('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }, ...[[100, ''], ...(known && share ? [[share, share >= 95 ? 'x' : share >= 80 ? 'w' : 'f']] : [])].map(([size, cls]) => svg('circle', { cx: 50, cy: 50, r: 44, class: cls, pathLength: 100, 'stroke-dasharray': `${size} 100` }))), el('b', '', known ? `%${share}` : '?')),
-      el('span', '', nameOf(a.id)), el('small', '', !known ? 'ilk işte' : a.opens ? `${clock(a.opens)} açılır` : (a.week ?? 0) >= (a.five ?? 0) ? 'hafta' : '5 saat'));
-    li.title = known ? `5 saat: %${Math.round(a.five ?? 0)}, hafta: %${Math.round(a.week ?? 0)}` : 'Fabrika bu hesabı ilk kullandığında görünür';
+    const li = el('li', 'mini-ring', el('div', '', svg('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }, ...[[100, ''], ...(known && share ? [[share, share >= 95 ? 'x' : share >= 80 ? 'w' : 'f']] : [])].map(([size, cls]) => svg('circle', { cx: 50, cy: 50, r: 44, class: cls, pathLength: 100, 'stroke-dasharray': `${size} 100` }))), el('b', '', known ? `${share}%` : '?')),
+      el('span', '', nameOf(a.id)), el('small', '', !known ? 'at first use' : a.opens ? `opens ${clock(a.opens)}` : (a.week ?? 0) >= (a.five ?? 0) ? 'week' : '5 hours'));
+    li.title = known ? `5 hours: ${Math.round(a.five ?? 0)}%, week: ${Math.round(a.week ?? 0)}%` : 'Shown once Proofmill has used this account';
     return li;
   }));
   $('scoreBox').hidden = !s.scores.length;
@@ -513,7 +513,7 @@ function show(s) {
   $('readyBox').hidden = !s.ready;
   if (s.ready) {
     const all = !s.ready.missing.length;
-    $('readyHead').replaceChildren(badge(all ? 'tamam' : 'kritik', all ? 'ok' : 'bad'), el('div', '', el('b', '', all ? 'Ürün tam' : `${s.ready.missing.length} eksik var`), el('small', '', `${s.ready.done}/${s.ready.of} kontrol geçti`)));
+    $('readyHead').replaceChildren(badge(all ? 'tamam' : 'kritik', all ? 'ok' : 'bad'), el('div', '', el('b', '', all ? 'Full product' : `${s.ready.missing.length} missing`), el('small', '', `${s.ready.done}/${s.ready.of} checks passed`)));
     $('ready').replaceChildren(...s.ready.missing.map((m) => el('li', '', m)));
   }
   $('logBox').hidden = !s.log.length;
@@ -522,14 +522,14 @@ function show(s) {
 
 // ── What the owner can change ──
 let need, dirty = false, saving = false;
-const send = async (url, data) => { const r = await fetch(of(url), data ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : { cache: 'no-store' }); const x = await r.json().catch(() => ({})); if (!r.ok) throw new Error(x.error || 'bağlantı yok'); return x; };
-const WHAT = { yok: 'Genel liste. Değiştirirsen bu işe özel olur.', taslak: 'Onayını bekliyor', onayli: 'Onayladığın liste' };
+const send = async (url, data) => { const r = await fetch(of(url), data ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : { cache: 'no-store' }); const x = await r.json().catch(() => ({})); if (!r.ok) throw new Error(x.error || 'no connection'); return x; };
+const WHAT = { yok: 'The general list. Change it and it becomes this work\'s own.', taslak: 'Waits for your approval', onayli: 'The list you approved' };
 // The one thing that waits for the owner comes first, with a button.
 function asks() {
   const wait = need?.state === 'taslak';
   $('mineBox').hidden = !wait && !owner.length;
   $('askGo').hidden = !wait;
-  $('mine').replaceChildren(...[...(wait ? [['kriterler', 'Kriterler onayını bekliyor']] : []), ...owner.map((x) => ['kisi', x])].map(([i, x]) => el('li', '', icon(i), el('span', '', x))));
+  $('mine').replaceChildren(...[...(wait ? [['kriterler', 'The criteria wait for your approval']] : []), ...owner.map((x) => ['kisi', x])].map(([i, x]) => el('li', '', icon(i), el('span', '', x))));
   $('b-kriterler').className = wait ? 'dot' : '';
 }
 $('askGo').onclick = () => openTab('kriterler');
@@ -538,21 +538,21 @@ function locks() {
   for (const x of $('t-kriterler').querySelectorAll('input,textarea,button')) x.disabled = saving || !need || x.dataset.core === '1';
   $('add').disabled ||= $('crits').children.length >= 8;
   $('saveBar').hidden = !need || (!dirty && need.state !== 'taslak');
-  $('save').textContent = saving ? 'Kaydediliyor' : dirty ? 'Kaydet ve onayla' : 'Onayla';
+  $('save').textContent = saving ? 'Saving' : dirty ? 'Save and approve' : 'Approve';
 }
 function critRow(c, core) {
-  const name = el('input', 'field'), good = el('textarea', 'field'), title = el('span', '', c.name || 'Yeni kriter'), inner = el('div', 'in', name, good);
-  const lock = el('span', 'lock', icon('kilit')); lock.title = 'Her projede var';
+  const name = el('input', 'field'), good = el('textarea', 'field'), title = el('span', '', c.name || 'New criterion'), inner = el('div', 'in', name, good);
+  const lock = el('span', 'lock', icon('kilit')); lock.title = 'In every project';
   const li = el('li', 'crit', el('details', '', el('summary', '', badge(c.id || 'yildiz'), title, ...(core ? [lock] : [])), inner));
   name.value = c.name; good.value = c.good; name.maxLength = 40; good.maxLength = 300; good.rows = 3;
-  name.setAttribute('aria-label', 'Kriterin adı'); good.setAttribute('aria-label', `${c.name || 'Yeni kriter'}: ne olunca iyi sayılır`);
-  name.placeholder = 'Kısa ad'; good.placeholder = 'Ne olunca iyi sayılır?';
+  name.setAttribute('aria-label', 'Name of the criterion'); good.setAttribute('aria-label', `${c.name || 'New criterion'}: when it counts as good`);
+  name.placeholder = 'Short name'; good.placeholder = 'When does it count as good?';
   li.item = c;
   if (core) { name.dataset.core = good.dataset.core = '1'; name.hidden = true; }
-  else { const x = el('button', 'btn x', 'Çıkar'); x.type = 'button'; x.setAttribute('aria-label', `${c.name || 'Yeni kriter'}: çıkar`); x.onclick = () => { li.remove(); touch(); $('add').focus(); }; inner.append(x); good.oninput = touch; name.oninput = () => { title.textContent = name.value || 'Yeni kriter'; touch(); }; }
+  else { const x = el('button', 'btn x', 'Remove'); x.type = 'button'; x.setAttribute('aria-label', `${c.name || 'New criterion'}: remove`); x.onclick = () => { li.remove(); touch(); $('add').focus(); }; inner.append(x); good.oninput = touch; name.oninput = () => { title.textContent = name.value || 'New criterion'; touch(); }; }
   return li;
 }
-const SHORT = { gorsel: 'Resim', metin: 'Yazı', ses: 'Ses', kritik: 'Ödeme, hesap' };
+const SHORT = { gorsel: 'Pictures', metin: 'Texts', ses: 'Sound', kritik: 'Payments, accounts' };
 function showNeeds(x) {
   need = x; dirty = false;
   $('needWhat').textContent = [x.needs.kind, WHAT[x.state]].filter(Boolean).join('. ');
@@ -571,26 +571,26 @@ $('save').onclick = async () => {
   const criteria = [...$('crits').children].map((li) => ({ ...li.item, name: li.querySelector('input').value, good: li.querySelector('textarea').value }));
   const jobs = [...$('jobs').children].map((l) => ({ ...l.item, needed: l.querySelector('input').checked }));
   saving = true; locks();
-  try { const x = await send('/ihtiyac', { rev: need.rev, needs: { ...need.needs, criteria, jobs } }); saving = false; showNeeds(x); $('needSay').textContent = atWork ? 'Kaydedildi. Bundan sonra başlayan parçalar yenisine göre.' : 'Kaydedildi'; }
-  catch (e) { saving = false; if (/yenilendi/.test(e.message)) await loadNeeds(); $('needSay').textContent = e.message; $('needSay').scrollIntoView({ block: 'center' }); locks(); }
+  try { const x = await send('/ihtiyac', { rev: need.rev, needs: { ...need.needs, criteria, jobs } }); saving = false; showNeeds(x); $('needSay').textContent = atWork ? 'Saved. Parts that start from now on follow it.' : 'Saved'; }
+  catch (e) { saving = false; if (/refreshed/.test(e.message)) await loadNeeds(); $('needSay').textContent = e.message; $('needSay').scrollIntoView({ block: 'center' }); locks(); }
 };
 let rows = [];
 // A job this project does not have needs nobody.
 const used = (r) => need?.state !== 'onayli' || (need.needs.jobs.find((j) => j.id === r.id)?.needed ?? true);
 // "GPT · gpt-6.2-sol · medium + ..." is too long for a pill; the family is its colour.
-const shortWho = (who) => { const [first, ...more] = who.split(' + '); const [family, model] = first.replace(/ \(.*$/, '').split(' · '); return `${(model ?? family).replace(/^bu sohbet$/, 'Sohbet').replace(/^(gpt|gemini)-/, '')}${more.length ? ` +${more.length}` : ''}`; };
+const shortWho = (who) => { const [first, ...more] = who.split(' + '); const [family, model] = first.replace(/ \(.*$/, '').split(' · '); return `${(model ?? family).replace(/^this chat$/, 'Chat').replace(/^(gpt|gemini)-/, '')}${more.length ? ` +${more.length}` : ''}`; };
 function jobRow(r, where) {
   const report = (text) => { $('modelSay').textContent = text; if (where === 'at') { $('tellSay')?.remove(); const p = el('p', 'sub', text); p.id = 'tellSay'; $('tell').append(p); } };
-  const s = el('select', '', ...r.options.map((o) => { const x = el('option', '', o.over ? `${o.label} (sınır dışı)` : o.label); x.value = o.value; return x; }));
+  const s = el('select', '', ...r.options.map((o) => { const x = el('option', '', o.over ? `${o.label} (outside the limits)` : o.label); x.value = o.value; return x; }));
   s.value = r.now; s.id = `${where}-${r.id}`;
   const l = el('label', '', r.label.replace(/ \(.*\)$/, '')); l.htmlFor = s.id;
   s.onchange = async () => {
     s.blur();
     const pick = r.options.find((o) => o.value === s.value);
-    if (pick.over && !confirm(`${pick.label} senin sınırının dışında: ${pick.over}.\n\nYalnız "${r.label}" işi için izin verilsin mi? Daha çok kota harcayabilir.`)) { s.value = r.now; return; }
+    if (pick.over && !confirm(`${pick.label} is outside your limits: ${pick.over}.\n\nAllow it for "${r.label}" only? It may use more of your quota.`)) { s.value = r.now; return; }
     for (const x of document.querySelectorAll('.models select')) x.disabled = true;
-    report('Kaydediliyor');
-    try { showModels(await send('/model', { job: r.id, value: s.value, sure: !!pick.over })); report('Kaydedildi, sonraki işte geçerli'); }
+    report('Saving');
+    try { showModels(await send('/model', { job: r.id, value: s.value, sure: !!pick.over })); report('Saved, holds from the next job on'); }
     catch (e) { report(e.message); s.value = r.now; for (const x of document.querySelectorAll('.models select')) x.disabled = false; }
     $(`${where}-${r.id}`)?.focus();
   };
@@ -601,7 +601,7 @@ function jobRow(r, where) {
 function showModels(all) {
   rows = all;
   const own = rows.filter((r) => used(r) && r.now !== 'oneri').length;
-  $('modelSay').textContent = own ? `${own} tanesini sen seçtin` : 'Hepsi önerilen';
+  $('modelSay').textContent = own ? `${own} chosen by you` : 'All as suggested';
   $('models').replaceChildren(...rows.filter(used).map((r) => jobRow(r, 'job')));
   if (told !== null) tell();
 }
@@ -612,9 +612,9 @@ function showPhone(x) {
   if (x.on && !x.url && !$('phoneBox').seen) $('phoneBox').open = $('phoneBox').seen = true;
   $('b-ayarlar').classList.toggle('dot', !!x.on && !x.url);
   const link = (url, text) => { const a = el('a', '', text); a.href = url; a.target = '_blank'; a.rel = 'noreferrer'; a.style.color = 'var(--go)'; return a; };
-  $('phoneAt').replaceChildren(...(!x.on ? ['Kapalı. Açmak için sayfayı --phone ile başlat.'] : !x.set ? [`Önce bir şifre belirle: en az ${x.min} karakter, başka yerde kullanmadığın. Telefonda bununla girersin.`]
-    : x.error ? [`Adres açılamadı: ${x.error}`] : x.allow ? [link(x.allow, 'Tailscale hesabında bir kez izin ver'), ', adres sonra kendiliğinden açılır.'] : x.url ? [link(x.url, x.url), ` · ${x.phones ? `${x.phones} cihaz girmiş` : 'henüz kimse girmedi'}`] : ['Adres açılıyor']));
-  $('pass').placeholder = x.set ? 'Yeni şifre' : 'Şifre';
+  $('phoneAt').replaceChildren(...(!x.on ? ['Off. To open it, start the page with --phone.'] : !x.set ? [`Set a password first: at least ${x.min} characters, one you use nowhere else. You enter with it on the phone.`]
+    : x.error ? [`The address could not be opened: ${x.error}`] : x.allow ? [link(x.allow, 'Allow it once in your Tailscale account'), ', then the address opens by itself.'] : x.url ? [link(x.url, x.url), ` · ${x.phones ? `${x.phones} device${x.phones === 1 ? '' : 's'} signed in` : 'nobody has signed in yet'}`] : ['The address is opening']));
+  $('pass').placeholder = x.set ? 'New password' : 'Password';
   $('out').hidden = !x.phones;
 }
 const loadPhone = () => fetch('/telefon', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : undefined)).then((x) => { if (x) { showPhone(x); setTimeout(loadPhone, 5000); } }).catch(() => setTimeout(loadPhone, 15000));
@@ -639,8 +639,8 @@ async function look() {
   } catch {
     last = '';
     document.body.className = '';
-    $('live').textContent = 'bağlantı yok';
-    $('doing').textContent = 'Gördüğün son durum';
+    $('live').textContent = 'no connection';
+    $('doing').textContent = 'This is the last state seen';
   }
 }
 let turn = 0;

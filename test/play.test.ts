@@ -51,8 +51,8 @@ test('data lost on reload is found', { skip }, async () => {
 test('script errors, failed requests and sideways scrolling are found', { skip }, async () => {
   const r = await site("<h1>Merhaba</h1><div style='width:700px'>geniş</div><img src='yok.png' alt='x'><script>setTimeout(()=>{throw new Error('patladı')},50)</script>", {});
   const all = r.problems.join('\n');
-  assert.match(all, /telefon · a: the page is \d+ px wider/);
-  assert.doesNotMatch(all, /masaustu · a: the page is/);
+  assert.match(all, /phone · a: the page is \d+ px wider/);
+  assert.doesNotMatch(all, /desktop · a: the page is/);
   assert.match(all, /error: patladı/);
   assert.match(all, /request failed: 404 \/yok\.png/);
 });
@@ -66,7 +66,7 @@ test('a picture or text that is cut, squeezed or out of reach is found; what is 
     <div style="width:120px;overflow:hidden;white-space:nowrap">Kutusuna sığmayan uzun bir cümle</div>
     <button style="position:fixed;bottom:-30px;left:10px;width:90px;height:50px">Gönder</button>`, {});
   const all = bad.problems.join('\n');
-  assert.match(all, /telefon · a: picture "paylaşım resmi" is cut by the frame/, 'wider than the screen itself: no frame makes that right');
+  assert.match(all, /phone · a: picture "paylaşım resmi" is cut by the frame/, 'wider than the screen itself: no frame makes that right');
   assert.match(all, /picture "paylaşım resmi" is squeezed out of shape/);
   assert.match(all, /text "Kutusuna sığmayan uzun bir cümle" is cut at the side by the frame/);
   assert.match(all, /control "Gönder" is partly out of reach/);
@@ -88,7 +88,7 @@ test('the bot finds a dead end and a hidden crash; a blank page is found', { ski
   const dead = await site("<h1>Merhaba</h1><button onclick='this.remove()'>Kapat</button>", { bot: { taps: 5, seeds: 1 } }, { bot: true });
   assert.match(dead.problems.join('\n'), /dead end: nothing to press after Kapat/);
   const crash = await site("<h1>Merhaba</h1><button>A</button><button onclick='yok.x()'>B</button>", { bot: { taps: 20, seeds: 1 } }, { bot: true });
-  assert.match(crash.problems.join('\n'), /rastgele 1: error: yok is not defined/);
+  assert.match(crash.problems.join('\n'), /random 1: error: yok is not defined/);
   const blank = await site('', {});
   assert.match(blank.problems.join('\n'), /the screen is blank/);
 });

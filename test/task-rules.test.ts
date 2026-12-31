@@ -40,12 +40,12 @@ test('s4#2: missing or broken settings refuse every project', () => {
   const own = process.env.PROOFMILL_SETTINGS;
   try {
     process.env.PROOFMILL_SETTINGS = path.join(dir, 'settings.json');
-    assert.throws(() => assertAllowedProject(dir), /kurulum yapılmamış/);
+    assert.throws(() => assertAllowedProject(dir), /not set up yet/);
     const good = JSON.parse(readFileSync(own!, 'utf8'));
     writeFileSync(process.env.PROOFMILL_SETTINGS, JSON.stringify({ ...good, blockedProjects: 'Yasakli' }));
-    assert.throws(() => assertAllowedProject(dir), /blockedProjects bir ad listesi/);
+    assert.throws(() => assertAllowedProject(dir), /blockedProjects must be a list of names/);
     writeFileSync(process.env.PROOFMILL_SETTINGS, '{');
-    assert.throws(() => assertAllowedProject(dir), /okunamıyor/);
+    assert.throws(() => assertAllowedProject(dir), /cannot be read/);
   } finally {
     process.env.PROOFMILL_SETTINGS = own;
     rmSync(dir, { recursive: true, force: true });

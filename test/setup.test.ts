@@ -76,15 +76,15 @@ test('second eye: a third family first, then another model of the judge, never t
   const row = (machine: typeof MACHINE, id: string) => jobTable(propose(machine)).find((r) => r.id === id)!;
   assert.match(row(MACHINE, 'ikinci').who, /Gemini/);
   assert.match(row(MACHINE, 'guvenlik').who, /Gemini/);
-  assert.match(row([{ ...CLAUDE, models: ['sonnet'] }], 'ikinci').warn!, /tek model/);
+  assert.match(row([{ ...CLAUDE, models: ['sonnet'] }], 'ikinci').warn!, /one model looks/);
 });
 
 test('a second codex account is never used unasked; a signed-out or unknown one is refused', () => {
   const s = propose(MACHINE);
   assert.deepEqual(s.accounts.map((a) => a.id), ['claude', 'codex', 'agy']);
   assert.deepEqual(rungs(s.policy, 'produce_low')![0], 'codex gpt-6.2-sol low');
-  assert.throws(() => propose([{ ...CODEX, signedIn: false }, CLAUDE], { use: ['codex'] }), /giriş yapılmamış/);
-  assert.throws(() => propose(MACHINE, { use: ['baska'] }), /bu bilgisayarda yok/);
+  assert.throws(() => propose([{ ...CODEX, signedIn: false }, CLAUDE], { use: ['codex'] }), /not signed in/);
+  assert.throws(() => propose(MACHINE, { use: ['baska'] }), /not on this computer/);
   assert.throws(() => propose([{ ...CLAUDE, signedIn: false }]), SettingsError);
 });
 
@@ -99,8 +99,8 @@ test('koru goes last everywhere; caps follow the level', () => {
   assert.equal(rungs(s.policy, 'acceptance_tests')!.at(-1), SOL);
   assert.equal(rungs(s.policy, 'review_of_gemini')![0], SONNET);
   assert.deepEqual(s.caps, { codex: { dailyCalls: 10, dailyTokens: 400_000 }, 'codex-ek': { dailyCalls: 10, dailyTokens: 400_000 }, agy: { dailyCalls: 40, dailyTokens: 1_500_000 } });
-  assert.throws(() => propose(MACHINE, { usage: { gpt: 0 } }), /1-100/);
-  assert.throws(() => propose(MACHINE, { usage: { gpt: 'çok' as never } }), /koru, normal, bol/);
+  assert.throws(() => propose(MACHINE, { usage: { gpt: 0 } }), /1 to 100/);
+  assert.throws(() => propose(MACHINE, { usage: { gpt: 'çok' as never } }), /save, normal, plenty/);
 });
 
 test('a job given by hand goes to that family, but nobody checks their own work', () => {
@@ -108,9 +108,9 @@ test('a job given by hand goes to that family, but nobody checks their own work'
   const row = (id: string) => jobTable(s).find((r) => r.id === id)!;
   assert.match(row('test').who, /^Gemini/);
   assert.match(row('denetim').who, /^GPT/, 'Claude writes the code here');
-  assert.match(row('denetim').warn!, /kimse kendini denetlemez/);
+  assert.match(row('denetim').warn!, /nobody reviews their own work/);
   assert.equal(rungs(propose(MACHINE, { set: { test: 'gpt:gpt-6.1-terra' } }).policy, 'acceptance_tests')![0], 'codex gpt-6.1-terra medium');
-  for (const [set, why] of [[{ gorsel: 'claude' }, /yapamaz/], [{ tset: 'gpt' }, /iş yok/], [{ test: 'gpt:olmayan' }, /bu hesapta yok/], [{ test: 'gpt*2' }, /yalnız kod ve fikir/], [{ kod: 'claude*9' }, /aynı anda 1-5/], [{ test: 'gpt+gemini' }, /tek model seç/]] as const) {
+  for (const [set, why] of [[{ gorsel: 'claude' }, /cannot do/], [{ tset: 'gpt' }, /there is no job/], [{ test: 'gpt:olmayan' }, /is not in this account/], [{ test: 'gpt*2' }, /only for code and idea/], [{ kod: 'claude*9' }, /1-5 agents at once/], [{ test: 'gpt+gemini' }, /choose one model/]] as const) {
     assert.throws(() => propose(MACHINE, { set }), why);
   }
 });
@@ -124,11 +124,11 @@ test('one membership: its models share the jobs, judging on the strong one, and 
   assert.equal(rungs(alone.policy, 'review_security')![0], SONNET, 'two models miss different things');
   assert.deepEqual(Object.keys(alone.policy.roles).filter((r) => r.startsWith('idea_')), ['idea_claude-1', 'idea_claude-2', 'idea_claude-3']);
   assert.match(row('fikir').who, /3 × Claude · opus/);
-  assert.ok(jobTable(alone).every((r) => r.who !== 'kimse'), 'every job has somebody');
+  assert.ok(jobTable(alone).every((r) => r.who !== 'nobody'), 'every job has somebody');
 
   const opus = propose([CLAUDE], change([CLAUDE], {}, 'kod=claude:opus*3'));
   assert.deepEqual([opus.writer, opus.parallel, rungs(opus.policy, 'produce_low')![0]], ['isci', 3, 'claude opus low']);
-  assert.match(row('kod', opus).backup!, /aynı anda 3 işçi: Claude · opus · low; sınır dolarsa Claude · sonnet/);
+  assert.match(row('kod', opus).backup!, /3 workers at once: Claude · opus · low; if its limit is full Claude · sonnet/);
 
   for (const only of [[CODEX], [AGY]]) assert.ok(propose(only).policy.oneFamily);
 });
@@ -184,7 +184,7 @@ test('a model that hit its limit is passed over: another model of the same accou
 test('words: they sit on the earlier choices, and a blocked project never drops out', () => {
   const a = change(MACHINE, { block: ['Yasakli'], usage: { claude: 'koru' }, set: { test: 'gpt', plan: 'gpt' } }, 'kota=gpt:bol,gemini:%20 plan=oneri kod=sohbet hesap=+codex-ek,-agy yasak=Yeni Proje, Diğer');
   assert.deepEqual(a, { use: ['claude', 'codex', 'codex-ek'], usage: { claude: 'koru', gpt: 'bol', gemini: 20 }, set: { test: 'gpt', kod: 'sohbet' }, block: ['Yasakli', 'Yeni Proje', 'Diğer'] });
-  assert.throws(() => change(MACHINE, {}, 'testi gemini yapsın'), /anlaşılmadı/);
+  assert.throws(() => change(MACHINE, {}, 'testi gemini yapsın'), /is not clear/);
 });
 
 interface Case {
@@ -225,7 +225,7 @@ test('one Enter: the suggestion is saved, the extra account stays out, the chat 
     assert.deepEqual([s.writer, s.chat, s.parallel, s.policy.approved, notes], ['sohbet', 'claude', 1, true, 1]);
     const skill = readFileSync(path.join(path.dirname(file), 'claude', 'skills', 'proofmill', 'SKILL.md'), 'utf8');
     assert.doesNotMatch(skill, /\{\{home\}\}|--go\b/);
-    assert.match(said, /ayrıca izin istenmez/, 'the screen says what the yes covers');
+    assert.match(said, /do not ask for permission again/, 'the screen says what the yes covers');
   });
 });
 
@@ -238,7 +238,7 @@ test('typed changes redraw the screen; a wrong one changes nothing', async () =>
     assert.deepEqual(s.usage, { claude: 'koru', gpt: 50, gemini: 'normal' });
     assert.deepEqual(s.blockedProjects, ['Gizli', 'Diğer']);
     assert.deepEqual(s.answers.set, { kod: 'gpt*2', test: 'gemini' });
-    assert.match(said, /"opus" kullanılan hesaplar arasında yok/);
+    assert.match(said, /"opus" is not among the accounts/);
   });
 });
 
@@ -246,7 +246,7 @@ test('leaving, or an input that ends, saves nothing', async () => {
   for (const answers of [['q'], ['test=gemini', undefined]]) {
     await typed({ answers }, ({ code, said, file, notes }) => {
       assert.equal(code, 1);
-      assert.match(said, /hiçbir şey kaydedilmedi/);
+      assert.match(said, /nothing was saved/);
       assert.ok(!existsSync(path.dirname(file) + '/claude') && !existsSync(file) && !notes);
     });
   }
@@ -262,15 +262,15 @@ test('--save asks nothing; a later setup keeps the old file and the blocked name
 });
 
 test('a broken settings file is never replaced: its blocked names would be lost', async () => {
-  await assert.rejects(typed({ save: true, before: '{' }, () => {}), /dokunulmayacak projeler listesi/);
+  await assert.rejects(typed({ save: true, before: '{' }, () => {}), /list of projects never to be touched/);
 });
 
 test('an account that signed out since the last setup is dropped, and said', async () => {
   const before = JSON.stringify(propose(MACHINE, { use: ALL, set: { test: 'gemini' } }));
   await typed({ save: true, before, find: [CLAUDE, CODEX, EK, { ...AGY, signedIn: false, models: [] }] }, ({ said, file }) => {
     assert.deepEqual(readSettings(file).accounts.map((a) => a.id), ['claude', 'codex', 'codex-ek']);
-    assert.match(said, /agy artık kullanılamıyor/);
-    assert.match(said, /test=gemini artık geçerli değil/);
+    assert.match(said, /agy from the earlier setup can no longer/);
+    assert.match(said, /test=gemini from the earlier setup no longer/);
   });
 });
 
@@ -283,7 +283,7 @@ test('no account at all: it says what to do and saves nothing; only Codex: the c
   await typed({ save: true, find: [CODEX] }, ({ said, file }) => {
     assert.equal(readSettings(file).chat, 'gpt');
     assert.ok(existsSync(path.join(path.dirname(file), 'agents', 'skills', 'proofmill', 'SKILL.md')));
-    assert.match(said, /Codex sohbetine/);
+    assert.match(said, /Codex/);
   });
   assert.equal(skillDir('gemini'), undefined);
 });

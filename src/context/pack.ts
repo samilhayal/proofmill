@@ -45,7 +45,7 @@ export interface ContextPack {
 }
 
 function git(cwd: string, args: string[], okCodes: number[] = [0]): string {
-  // quotePath=false: non-ASCII paths (ölçüm.ts) arrive as-is in diff headers, not octal-escaped.
+  // quotePath=false: non-ASCII paths (größe.ts) arrive as-is in diff headers, not octal-escaped.
   const r = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
   return r.status !== null && okCodes.includes(r.status) ? r.stdout : '';
 }

@@ -33,8 +33,8 @@ the code cannot change them; with the tests they decide what "works" means.
   reload), shot (target = a short name), net (target = "slow", "fail" or "offline": from then on what the
   app asks for comes late, comes back as an error, or not at all; "ok" ends it). Leave unused fields "".
 - When the request makes a screen that can be empty, waits for data, can fail, or is what a new user meets
-  first, cover those states too, each in a flow with this name: "durum-ilk-acilis", "durum-bos",
-  "durum-yukleniyor", "durum-hata", "durum-cevrimdisi". Each says what the user can see and still do.
+  first, cover those states too, each in a flow with this name: "state-first-opening", "state-empty",
+  "state-loading", "state-error", "state-offline". Each says what the user can see and still do.
 - Use screen texts exactly as <request> and <plan> write them; where they name none, choose a plain one:
   the author must follow your flow. Each flow starts from a freshly opened, empty app.
 - Do not check anything random or time-dependent. Do not repeat a flow in <existing_flows>.`;

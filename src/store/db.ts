@@ -140,7 +140,7 @@ export class Store {
     if (!cols.some((c) => c.name === 'ran_model')) this.db.exec('ALTER TABLE calls ADD COLUMN ran_model TEXT');
     const findingCols = (this.db.prepare('PRAGMA table_info(findings)').all() as { name: string }[]).map((c) => c.name);
     if (!findingCols.includes('fixed_state')) this.db.exec('ALTER TABLE findings ADD COLUMN fixed_state TEXT');
-    if (!findingCols.includes('sorted')) this.db.exec('ALTER TABLE findings ADD COLUMN sorted TEXT'); // what `kalan` decided (engine/leftover.ts)
+    if (!findingCols.includes('sorted')) this.db.exec('ALTER TABLE findings ADD COLUMN sorted TEXT'); // what `leftovers` decided (engine/leftover.ts)
     this.db.exec('PRAGMA busy_timeout = 5000;');
   }
 

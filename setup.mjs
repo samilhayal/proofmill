@@ -12,16 +12,16 @@ const stop = (text) => {
   console.error(text);
   process.exit(1);
 };
-if (Number(process.versions.node.split('.')[0]) < 24) stop(`Proofmill için Node.js 24 ya da üstü gerekiyor; sende ${process.versions.node} var. https://nodejs.org adresinden güncelle, sonra yeniden çalıştır.`);
-if (spawnSync('git', ['--version'], { windowsHide: true }).status !== 0) stop('Proofmill için git gerekiyor. https://git-scm.com adresinden kur, sonra yeniden çalıştır.');
+if (Number(process.versions.node.split('.')[0]) < 24) stop(`Proofmill needs Node.js 24 or newer; you have ${process.versions.node}. Update it from https://nodejs.org, then run this again.`);
+if (spawnSync('git', ['--version'], { windowsHide: true }).status !== 0) stop('Proofmill needs git. Install it from https://git-scm.com, then run this again.');
 
 let home = path.dirname(fileURLToPath(import.meta.url));
 if (fromCache(home)) {
   const to = process.env.PROOFMILL_APP || path.join(os.homedir(), '.proofmill', 'app');
   try {
-    console.log(`${settle(home, to).updated ? 'Güncellendi' : 'Yerleştirildi'}: ${to}\n`);
+    console.log(`${settle(home, to).updated ? 'Updated' : 'Installed'}: ${to}\n`);
   } catch (e) {
-    stop(`Proofmill yerleştirilemedi: ${e.message}`);
+    stop(`Proofmill could not be installed: ${e.message}`);
   }
   home = to;
 }

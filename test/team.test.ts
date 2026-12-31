@@ -73,7 +73,7 @@ test('three workers at the same time end on one branch; the owner\'s branch does
     assert.equal(x.g('rev-list', '--count', 'HEAD').trim(), '1');
     assert.equal(x.g('worktree', 'list').trim().split('\n').length, 1, 'no work folder is left');
     assert.match(x.prompts[0], /<parallel_work>\s*- b: b\.txt iki/);
-    assert.match(readFileSync(r.file, 'utf8'), /3\/3 parça birleşti/);
+    assert.match(readFileSync(r.file, 'utf8'), /3\/3 parts joined/);
   });
 });
 
@@ -121,8 +121,8 @@ test('a stuck part holds only what needs it; the rest is built, and the report a
     assert.deepEqual([s.x, s.b, s.c, s.d, s.e], ['birlesti', 'baslamadi', 'baslamadi', 'birlesti', 'birlesti'], x.said.join('\n'));
     assert.deepEqual(r.stuck.map((k) => [k.part.id, k.held]), [['a', ['b', 'c']]]);
     const report = readFileSync(r.file, 'utf8');
-    assert.match(report, /## Karar bekleyen[^\n]*\n- a: .* bunu bekleyenler: b, c\n/);
-    assert.equal(report.match(/bunu bekleyenler/g)!.length, 1);
+    assert.match(report, /## Waiting for a decision[^\n]*\n- a: .* waiting for it: b, c\n/);
+    assert.equal(report.match(/waiting for it/g)!.length, 1);
   });
 });
 
@@ -130,7 +130,7 @@ test('a chain that one part can stop is said before work starts; parts that stan
   const chain = (...a: [string, string[]?][]): Part[] => a.map(([id, after]) => ({ id, request: 'x', after }));
   const night = chain(['a'], ['b', ['a']], ['c', ['b']], ['d', ['c']]);
   assert.deepEqual(heldBy(night, 'a'), ['b', 'c', 'd']);
-  assert.match(chainWarnings(night).join('\n'), /! a takılırsa 3 parça başlamaz: b, c, d/);
+  assert.match(chainWarnings(night).join('\n'), /! if a gets stuck, 3 part\(s\) do not start: b, c, d/);
   assert.deepEqual(chainWarnings(chain(['a'], ['b', ['a']], ['c'], ['d'])), []);
   assert.deepEqual(chainWarnings(chain(['a'], ['b', ['a']])), []);
 });

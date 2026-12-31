@@ -21,9 +21,10 @@ import { needsSection } from '../needs.ts';
 import * as P from '../prompts.ts';
 import { TAKEOVER, type Checked, type StageResult, type TaskRun } from '../task-run.ts';
 import { askThePlan } from './replan.ts';
+import { paper } from '../../papers.ts';
 
 /** Design rules a project keeps for its screens (written in the plan step from research). */
-export const DESIGN_FILE = 'docs/proofmill/tasarim.md';
+
 const DESIGN_MAX_CHARS = 8_000;
 
 /** Hearings about wrong tests in one task. */
@@ -40,7 +41,7 @@ function methodNotes(t: TaskRun): SelectedSkill[] {
 }
 
 function designRules(t: TaskRun): string {
-  const file = path.join(t.dir, DESIGN_FILE);
+  const file = path.join(t.dir, paper(t.dir, 'design'));
   return t.o.ui ? P.section('design_rules', [P.SCREEN_RULES, existsSync(file) ? readFileSync(file, 'utf8').slice(0, DESIGN_MAX_CHARS) : ''].filter(Boolean).join('\n\n')) : '';
 }
 

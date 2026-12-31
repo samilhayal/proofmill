@@ -1,7 +1,7 @@
-// The chat as the producer: `run --by sohbet`. The engine keeps every rule (another family's tests
+// The chat as the producer: `run --by chat`. The engine keeps every rule (another family's tests
 // first, the lock, hidden tests, another family's review); only the writing is done by the model
 // that leads the work in the chat, so no second one is paid to read the project again.
-// Each round is a note in .proofmill/masa/; `proofmill done` hands the work back.
+// Each round is a note in .proofmill/desk/; `proofmill done` hands the work back.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ export const NOT_HANDED_BACK = 'the chat did not hand the work back in time';
 const WAIT_MS = 3 * 3600_000;
 
 const files = (repo: string, task: number) => {
-  const dir = path.join(repo, '.proofmill', 'masa');
+  const dir = path.join(repo, '.proofmill', 'desk');
   return { dir, note: path.join(dir, `task-${task}.md`), done: path.join(dir, `task-${task}.done`) };
 };
 
@@ -23,7 +23,7 @@ export function deskDispatcher(inner: Dispatcher, repo: string, store: Store, o:
   const say = o.say ?? console.log;
   return {
     ...inner,
-    pick: (role, opts) => (role.startsWith('produce_') ? { role, agentId: DESK_AGENT, model: 'bu sohbet', family: o.family ?? 'claude', why: 'the model in the chat writes; its tokens are not in the report' } : inner.pick(role, opts)),
+    pick: (role, opts) => (role.startsWith('produce_') ? { role, agentId: DESK_AGENT, model: 'this chat', family: o.family ?? 'claude', why: 'the model in the chat writes; its tokens are not in the report' } : inner.pick(role, opts)),
     check: async (w: Worker) => (w.agentId === DESK_AGENT ? { ok: true, reason: '' } : inner.check ? inner.check(w) : { ok: true, reason: '' }),
     canResume: (w) => w.agentId === DESK_AGENT || inner.canResume?.(w) === true,
     async call(w, call, site): Promise<DispatchResult> {
@@ -33,7 +33,7 @@ export function deskDispatcher(inner: Dispatcher, repo: string, store: Store, o:
       mkdirSync(f.dir, { recursive: true });
       rmSync(f.done, { force: true });
       writeFileSync(f.note, `Work folder: ${call.cwd}\nStep: ${site.stepKey}\nWhen finished: proofmill done --repo "${repo}" --task ${site.taskId} "report"\n\n${call.prompt}\n`);
-      say(`MASA ${site.stepKey}: ${f.note}`);
+      say(`DESK ${site.stepKey}: ${f.note}`);
       const until = Date.now() + (o.waitMs ?? WAIT_MS);
       try {
         while (!existsSync(f.done)) {

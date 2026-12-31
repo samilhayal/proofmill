@@ -1,35 +1,34 @@
-# Ölçüm sonuçları
+# Measurements
 
-Düzenek: `bench/` (mini-shop, 5 görev, hakem testleri işçilere gösterilmez), `node bench/run.ts`.
+Setup: `bench/` (mini-shop, 5 tasks, referee tests the workers never see), `node bench/run.ts`.
 
-## Tur 1–2 (2026-12-19)
+## Rounds 1 and 2 (2026-12-19)
 
-- Düzenek: `bench/` (mini-shop projesi, 5 görev, işçilerin görmediği hakem testleri, `node bench/run.ts`).
-  İki kol: proofmill ve aynı talebin tek codex çağrısı ("direct").
-- 1. tur: proofmill 1/5, direct 2/5. Proofmill'in kayıpları motor hatalarıydı: agy salt-okunur kopya
-  hatası, okunamayan JSON'da yedek yoktu, aynı hata tekrarında durmuyordu (bir görev 632k token).
-- Düzeltmeler: agy okuma çağrıları atılabilir kopyada (paylaşılan git verisi değişirse çağrı
-  reddedilir); okunamayan yapılandırılmış cevap bir kez yeniden sorulur, sonra politikanın sonraki
-  basamağı; aynı başarısızlık iki kez gelirse iş durur ve kullanıcıya sorulur; görev başına token tavanı
-  (düşük 200k, orta 350k, yüksek 600k); işçi talimatları dosyaları yalnız JSON içinde döndürür
-  (agy'nin repro adımındaki JSON hatasının kökü buydu: 5'te 4 → 3'te 0).
-- 2. tur (başarısız 4 görev, yalnız proofmill): 3/4. Birleşik: proofmill 4/5, direct 2/5; görev başına
-  maliyet ikisinde de ~100k, doğru iş başına proofmill ~120k, direct ~250k. Direct'in 3 yanlış işi
-  "bitti" diye geldi; Proofmill'in başarısızları "başarısız" diye geldi.
-- Sınırlar: örnek küçük (5 görev, tek koşu), oynaklık yüksek; agy denetçi hiç bulgu vermedi, değeri
-  ölçülmedi. Hesap dengeleme proje başına veritabanından okuyor; projeler arası ortak defter yok.
-- Denetim (codex, 2 parça): 155.788 + 116.919 giriş token'ı; 11 gerçek bulgu düzeltildi (boş diff
-  artefaktı, kanıt adımında yeniden sorma yoktu, tavan ilk turdan önce bakılmıyordu, tekrar
-  imzası yalnız ilk satırdı, bench seçicileri doğrulanmıyordu, ölçüm diğer süreçlerin çağrılarını
-  sayabiliyordu). Kritik bulgunun (okuma işçisinin kopya dışına yazabilmesi) asıl çözümü sandbox
-  (§16a); şimdilik paylaşılan git verisi çağrıdan önce ve sonra karşılaştırılıyor.
+- Two arms: proofmill, and a single codex call with the same request ("direct").
+- Round 1: proofmill 1/5, direct 2/5. Proofmill lost to faults of the engine: an error with agy's read-only
+  copy, no fallback for JSON that could not be read, no stop when the same failure came again (one task used 632k tokens).
+- Corrections: agy's read calls run in a disposable copy (the call is refused if shared git data changes);
+  a structured answer that cannot be read is asked for once more, then the next step of the policy;
+  if the same failure comes twice the work stops and the user is asked; a token cap per task
+  (low 200k, medium 350k, high 600k); worker instructions return files only inside JSON
+  (the root of agy's JSON failure in the repro step: 4 of 5 → 0 of 3).
+- Round 2 (the 4 failed tasks, proofmill only): 3/4. Together: proofmill 4/5, direct 2/5; the cost per task
+  is about 100k for both, per correct task about 120k for proofmill and 250k for direct. The 3 wrong tasks of direct
+  came back as "done"; Proofmill's failures came back as "failed".
+- Limits: a small sample (5 tasks, one run) that varies a lot; the agy reviewer reported no finding, so its value
+  was not measured. Accounts were balanced per project; there was no shared ledger yet.
+- Review (codex, 2 parts): 155,788 + 116,919 input tokens; 11 real findings corrected (empty diff
+  artifact, no second question in the proof step, the cap not looked at before the first round, a repeat
+  signature of only the first line, bench selectors not checked, the measurement could count calls of other
+  processes). The real answer to the critical finding (a reading worker can write outside its copy) is a sandbox;
+  for now shared git data is compared before and after the call.
 
-## Dürüst değerlendirme (dış inceleme, 2026-12-19)
+## An honest reading (outside review, 2026-12-19)
 
-- Motor bu 5 görevin 1. turundaki hatalara göre düzeltildi, 2. tur aynı görevlerle ve yalnız
-  proofmill kolunda koşuldu. Bu yüzden "4/5'e karşı 2/5" Proofmill'in üstün olduğunu kanıtlamaz.
-- Kanıtlanan: Proofmill yanlış işi "bitti" diye teslim etmedi; tek codex'in 3 yanlış işi "bitti"
-  diye geldi. Bu, motorun yapısından (gizli testler, temiz kopyada kontrol) gelir.
-- Daha büyük sentetik ölçüm yapılmayacak; asıl ölçüm ilk gerçek uygulama.
-- agy denetçi ölçülen hiçbir denetimde bulgu vermedi; politika v5'te GPT kodunu Claude Sonnet
-  denetliyor.
+- The engine was corrected after the failures of round 1 on these same 5 tasks, and round 2 ran on the same tasks with only
+  the proofmill arm. So "4/5 against 2/5" does not prove that Proofmill is better.
+- What is proven: Proofmill did not deliver wrong work as "done"; the 3 wrong tasks of the single codex came back as
+  "done". That comes from how the engine is built (hidden tests, a check in a clean copy).
+- There will be no larger synthetic measurement; the real one is the first real app.
+- The agy reviewer reported no finding in any measured review; since policy v5 Claude Sonnet reviews
+  GPT's code.
