@@ -79,7 +79,7 @@ test('rules: a rule without a test stops the task before any code is paid for', 
   assert.equal(r.status, 'beklemede');
   assert.deepEqual(l.calls, ['acceptance', 'tests-answer']);
   assert.match(asked, /no visible test carries K1 in its name/);
-  assert.match(r.asks.join('\n'), /K1 \(denenemez\)/);
+  assert.match(r.asks.join('\n'), /K1 \(untestable\)/);
 }));
 
 test('rules: a test whose name the engine cannot find is asked for once more, with the reason', () => lab({ [PLAN]: RULES }, async (l) => {
